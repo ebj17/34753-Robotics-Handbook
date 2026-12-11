@@ -1,0 +1,153 @@
+/* App shell: routing, rendering, search */
+(function () {
+'use strict';
+const RB = window.RB, UI = window.UI, CALCS = window.CALCS, TOPICS = window.TOPICS, NOTES = window.NOTES, FINDER = window.FINDER, STATUS = window.STATUS;
+const $ = (s, el) => (el || document).querySelector(s);
+const esc = UI.esc;
+const byId = Object.fromEntries(CALCS.map(c => [c.id, c]));
+const main = $('#main');
+const store = { get(k) { try { return JSON.parse(localStorage.getItem('rb34753:' + k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem('rb34753:' + k, JSON.stringify(v)); } catch (e) { /* ignore */ } } };
+
+/* ---------- navigation ---------- */
+function nav() {
+  const cur = location.hash || '#home';
+  const link = (h, label, extra) => '<a href="' + h + '" class="' + (cur === h || cur.startsWith(h + '/') ? 'on' : '') + '">' + label + (extra || '') + '</a>';
+  $('#nav').innerHTML = link('#home', 'Start here') + link('#finder', 'Exam &amp; exercise finder') +
+    '<div class="navh">Topics</div>' + TOPICS.map(t => link('#t/' + t.id, '<span class="tn">' + t.n + '</span>' + t.short, '<span class="cnt">' + CALCS.filter(c => c.topic === t.id).length + '</span>')).join('');
+}
+
+/* ---------- calculator card ---------- */
+function inputHTML(c, i, val) {
+  const id = c.id + '__' + i.id;
+  let ctl;
+  if (i.type === 'area') ctl = '<textarea id="' + id + '" rows="' + (i.rows || 3) + '" spellcheck="false">' + esc(val) + '</textarea>';
+  else if (i.type === 'select') ctl = '<select id="' + id + '">' + i.opts.map(([v, l]) => '<option value="' + esc(v) + '"' + (v === val ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select>';
+  else ctl = '<input id="' + id + '" type="text" spellcheck="false" autocomplete="off" value="' + esc(val) + '">';
+  return '<label class="in ' + (i.type === 'area' ? 'wide' : '') + '"><span>' + i.label + '</span>' + ctl + '</label>';
+}
+function cardHTML(c) {
+  const saved = store.get('in:' + c.id) || {};
+  const vals = {}; c.inputs.forEach(i => vals[i.id] = saved[i.id] != null ? saved[i.id] : i.def);
+  return '<section class="calc" id="calc-' + c.id + '" data-id="' + c.id + '">' +
+    '<h3><a href="#c/' + c.id + '" class="anchor">#</a> ' + c.title + '</h3>' +
+    '<div class="desc">' + c.desc + '</div>' +
+    (c.presets.length ? '<div class="presets"><span>Load a problem:</span> <select class="preset"><option value="">— choose an exercise or exam question —</option>' + c.presets.map(p => '<option value="' + p.id + '">' + esc(p.name) + '</option>').join('') + '</select> <button class="reset" title="Back to the default example">Reset</button></div>' : '') +
+    '<div class="expect" hidden></div>' +
+    '<div class="inputs">' + c.inputs.map(i => inputHTML(c, i, vals[i.id])).join('') + '</div>' +
+    '<div class="out"></div></section>';
+}
+function readVals(c, card) { const v = {}; c.inputs.forEach(i => { v[i.id] = $('#' + c.id + '__' + i.id, card).value; }); return v; }
+function accessor(vals) {
+  return {
+    raw: id => vals[id] == null ? '' : String(vals[id]),
+    n: (id, d) => { const s = (vals[id] == null ? '' : String(vals[id])).trim(); if (!s) { if (d !== undefined) return d; throw new Error('please fill in "' + id + '"'); } return RB.num(s); }
+  };
+}
+function compute(c, card) {
+  const vals = readVals(c, card); store.set('in:' + c.id, vals);
+  const o = new UI.Out(); const out = $('.out', card);
+  try { c.run(accessor(vals), o); out.innerHTML = o.html(); out.classList.remove('err'); }
+  catch (e) { out.innerHTML = '<div class="error">⚠ ' + esc(e.message) + '</div>' + o.html(); out.classList.add('err'); }
+  for (const p of o.plots) { const cv = document.getElementById(p.id); if (cv) UI.drawPlot(cv, p.series, p.opts); }
+}
+function loadPreset(c, card, pid) {
+  const p = c.presets.find(x => x.id === pid);
+  const vals = {}; c.inputs.forEach(i => vals[i.id] = i.def); if (p) Object.assign(vals, p.vals);
+  c.inputs.forEach(i => { const el = $('#' + c.id + '__' + i.id, card); el.value = vals[i.id] == null ? '' : vals[i.id]; });
+  const ex = $('.expect', card);
+  if (p && (p.expect || p.note)) { ex.hidden = false; ex.innerHTML = (p.expect ? '<b>Published / expected answer:</b> ' + p.expect : '') + (p.note ? '<div class="pnote"><b>Note:</b> ' + p.note + '</div>' : ''); }
+  else { ex.hidden = true; ex.innerHTML = ''; }
+  const sel = $('.preset', card); if (sel) sel.value = p ? p.id : '';
+  compute(c, card);
+}
+function wire(card) {
+  const c = byId[card.dataset.id]; let timer = null;
+  card.addEventListener('input', e => { if (e.target.classList.contains('preset')) return; clearTimeout(timer); timer = setTimeout(() => compute(c, card), 250); });
+  card.addEventListener('change', e => { if (e.target.classList.contains('preset')) { if (e.target.value) { loadPreset(c, card, e.target.value); history.replaceState(null, '', '#c/' + c.id + '/' + e.target.value); } } else compute(c, card); });
+  const rb = $('.reset', card); if (rb) rb.addEventListener('click', () => loadPreset(c, card, null));
+  compute(c, card);
+}
+
+/* ---------- pages ---------- */
+function topicPage(tid, focusCalc, preset) {
+  const t = TOPICS.find(x => x.id === tid); if (!t) return home();
+  const calcs = CALCS.filter(c => c.topic === tid);
+  const probs = FINDER.flatMap(g => g.items.filter(it => it[2] && byId[it[2]] && byId[it[2]].topic === tid).map(it => ({ g: g.src, it })));
+  main.innerHTML = '<h1><span class="tn big">' + t.n + '</span> ' + t.title + '</h1><p class="lect">' + t.lect + '</p>' +
+    '<details class="notes" ' + (focusCalc ? '' : 'open') + '><summary>Theory and formulas</summary>' + (NOTES[tid] || '') + '</details>' +
+    '<div class="toc">' + calcs.map(c => '<a href="#c/' + c.id + '">' + c.title.split(/[:(]/)[0] + '</a>').join('') + '</div>' +
+    calcs.map(cardHTML).join('') +
+    (probs.length ? '<h2>Problems in this topic</h2>' + finderTable(probs) : '');
+  main.querySelectorAll('section.calc').forEach(wire);
+  if (focusCalc) {
+    const card = $('#calc-' + focusCalc);
+    if (card) { if (preset) loadPreset(byId[focusCalc], card, preset); card.scrollIntoView({ block: 'start' }); card.classList.add('flash'); setTimeout(() => card.classList.remove('flash'), 1200); }
+  } else window.scrollTo(0, 0);
+}
+function finderTable(rows, noSrc) {
+  return '<table class="finder"><tr>' + (noSrc ? '' : '<th>Source</th>') + '<th>Question</th><th>What it asks</th><th>Status</th><th></th></tr>' + rows.map(({ g, it }) => {
+    const [q, text, cid, pid, st] = it; const s = STATUS[st];
+    const href = cid ? '#c/' + cid + (pid ? '/' + pid : '') : (st === 'concept' ? '#t/' + guessTopic(text) : '');
+    return '<tr>' + (noSrc ? '' : '<td>' + esc(g) + '</td>') + '<td><b>' + esc(q) + '</b></td><td>' + esc(text) + '</td><td class="st st-' + st + '" title="' + esc(s[1]) + '">' + s[0] + ' ' + esc(s[1].split(':')[0].split('(')[0]) + '</td><td>' + (href ? '<a class="btn" href="' + href + '">Open →</a>' : '') + '</td></tr>';
+  }).join('') + '</table>';
+}
+function guessTopic(text) { const t = text.toLowerCase(); if (/joint|link|dh|puma/.test(t)) return 'dh'; if (/angular/.test(t)) return 'vel'; if (/rotation|sequence/.test(t)) return 'rot'; return 'rot'; }
+function finder(filter) {
+  const groups = FINDER.map(g => ({ src: g.src, rows: g.items.map(it => ({ g: g.src, it })) }));
+  main.innerHTML = '<h1>Exam &amp; exercise finder</h1><p>Every exercise and exam question found in the course files. <b>Open</b> jumps to the calculator with the numbers of that problem already filled in; change any value to solve your own variant.</p>' +
+    '<div class="legend">' + Object.entries(STATUS).map(([k, [sym, txt]]) => '<span class="st st-' + k + '">' + sym + '</span> ' + esc(txt)).join('<br>') + '</div>' +
+    '<input id="ffilter" placeholder="Filter, e.g. quintic, 2019, jacobian…" value="' + esc(filter || '') + '">' +
+    '<div id="fbody"></div>';
+  const draw = () => {
+    const q = $('#ffilter').value.toLowerCase().trim();
+    $('#fbody').innerHTML = groups.map(g => { const rows = g.rows.filter(r => !q || (g.src + ' ' + r.it.join(' ')).toLowerCase().includes(q)); return rows.length ? '<h2>' + esc(g.src) + '</h2>' + finderTable(rows, true) : ''; }).join('') || '<p>No match.</p>';
+  };
+  $('#ffilter').addEventListener('input', draw); draw();
+}
+function home() {
+  const n = FINDER.reduce((s, g) => s + g.items.length, 0);
+  main.innerHTML = '<h1>34753 Robotics · interactive exam handbook</h1>' +
+    '<p class="lead">Every topic of the course with its formulas, and a calculator for each kind of exercise seen in the weekly exercises and past exams. Pick a problem, change the numbers to match yours, and read the worked result.</p>' +
+    '<div class="howto"><div><b>1. Find your problem</b><br>Use the search box (top), the <a href="#finder">exam &amp; exercise finder</a> (' + n + ' problems), or a topic on the left.</div><div><b>2. Load or type the values</b><br>Each calculator has a “Load a problem” menu with the numbers of a real exercise. Fields accept expressions: <code>pi/4</code>, <code>sqrt(3)/2</code>, <code>100*9.82</code>, <code>sind(30)</code>.</div><div><b>3. Read the steps</b><br>Results update as you type, with intermediate matrices and the formula used. Angles in calculators are in degrees unless the label says rad.</div></div>' +
+    '<div class="cards">' + TOPICS.map(t => '<a class="tcard" href="#t/' + t.id + '"><span class="tn big">' + t.n + '</span><b>' + t.title + '</b><span>' + t.lect + '</span><span class="mute">' + CALCS.filter(c => c.topic === t.id).map(c => c.title.split(/[:(]/)[0]).join(' · ') + '</span></a>').join('') + '</div>' +
+    '<p class="mute small">Works offline: everything is in this single HTML file. Inputs are remembered in this browser. Built from the course PDFs (lectures 2, 3, 4, 6, control, sensors; exercises weeks 2–8; exams 2016–2020, Winter 2025, May 2025). Values marked “matches an option” were checked against the MCQ choices because no answer key was in the files.</p>';
+}
+
+/* ---------- search ---------- */
+const INDEX = [];
+TOPICS.forEach(t => INDEX.push({ kind: 'Topic', title: t.title, href: '#t/' + t.id, text: (t.title + ' ' + t.kw + ' ' + (NOTES[t.id] || '').replace(/<[^>]+>/g, ' ')).toLowerCase() }));
+CALCS.forEach(c => { INDEX.push({ kind: 'Calculator', title: c.title, href: '#c/' + c.id, text: (c.title + ' ' + c.desc.replace(/<[^>]+>/g, ' ') + ' ' + TOPICS.find(t => t.id === c.topic).kw).toLowerCase() }); c.presets.forEach(p => INDEX.push({ kind: 'Problem', title: p.name, href: '#c/' + c.id + '/' + p.id, text: (p.name + ' ' + c.title + ' ' + (p.expect || '')).toLowerCase() })); });
+FINDER.forEach(g => g.items.forEach(it => { if (!it[3]) INDEX.push({ kind: 'Problem', title: g.src + ' ' + it[0] + ': ' + it[1], href: it[2] ? '#c/' + it[2] : '#finder', text: (g.src + ' ' + it[0] + ' ' + it[1]).toLowerCase() }); }));
+function search(q) {
+  const box = $('#results'); q = q.toLowerCase().trim();
+  if (!q) { box.hidden = true; return; }
+  const words = q.split(/\s+/);
+  const hits = INDEX.map(e => ({ e, s: words.every(w => e.text.includes(w)) ? words.reduce((s, w) => s + (e.title.toLowerCase().includes(w) ? 3 : 1), 0) + (e.kind === 'Problem' ? 0.5 : 0) : 0 })).filter(h => h.s > 0).sort((a, b) => b.s - a.s).slice(0, 14);
+  box.innerHTML = hits.length ? hits.map((h, i) => '<a href="' + h.e.href + '" class="' + (i === 0 ? 'sel' : '') + '"><span class="kind">' + h.e.kind + '</span>' + esc(h.e.title) + '</a>').join('') : '<div class="none">No match. Try “jacobian”, “quintic”, “2019”, “pixel”…</div>';
+  box.hidden = false;
+}
+$('#q').addEventListener('input', e => search(e.target.value));
+$('#q').addEventListener('keydown', e => {
+  const box = $('#results'); const items = [...box.querySelectorAll('a')]; let i = items.findIndex(a => a.classList.contains('sel'));
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (items.length) { items[i] && items[i].classList.remove('sel'); i = (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length; items[i].classList.add('sel'); } }
+  if (e.key === 'Enter' && items[i]) { location.hash = items[i].getAttribute('href'); box.hidden = true; e.target.blur(); }
+  if (e.key === 'Escape') { box.hidden = true; e.target.blur(); }
+});
+document.addEventListener('click', e => { if (!e.target.closest('.search')) $('#results').hidden = true; else if (e.target.closest('#results a')) $('#results').hidden = true; });
+document.addEventListener('keydown', e => { if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') { e.preventDefault(); $('#q').focus(); } });
+$('#menu').addEventListener('click', () => document.body.classList.toggle('navopen'));
+
+/* ---------- router ---------- */
+function route() {
+  document.body.classList.remove('navopen');
+  const h = location.hash || '#home'; const parts = h.slice(1).split('/');
+  if (parts[0] === 't') topicPage(parts[1]);
+  else if (parts[0] === 'c' && byId[parts[1]]) topicPage(byId[parts[1]].topic, parts[1], parts[2]);
+  else if (parts[0] === 'finder') finder();
+  else home();
+  nav();
+}
+window.addEventListener('hashchange', route);
+let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => main.querySelectorAll('section.calc').forEach(card => compute(byId[card.dataset.id], card)), 300); });
+route();
+})();
