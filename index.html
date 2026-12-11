@@ -67,6 +67,14 @@ canvas.plot{width:100%;max-width:760px;height:260px;display:block;margin:8px 0;b
 .tcard{display:flex;flex-direction:column;gap:4px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 14px;text-decoration:none;color:var(--ink)}.tcard:hover{border-color:var(--acc);box-shadow:0 2px 10px #0001}.tcard span{font-size:13px}
 @media (max-width:860px){.layout{grid-template-columns:1fr}#nav{display:none;position:fixed;top:56px;left:0;width:260px;z-index:15;box-shadow:4px 0 18px #0002}body.navopen #nav{display:block}#menu{display:block}.cols,.howto{grid-template-columns:1fr}#main{padding:14px}header .logo span{display:none}}
 @media print{header,#nav,.presets,.toc{display:none}.layout{display:block}section.calc{break-inside:avoid}}
+
+.dhwrap{grid-column:1/-1;display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--mute)}
+table.dht{border-collapse:collapse;font-size:13.5px;color:var(--ink)}table.dht th{font-weight:600;text-align:left;padding:3px 6px;background:var(--bg)}table.dht td{padding:2px 4px;border-bottom:1px solid var(--line)}
+table.dht input{width:110px;font:13.5px Consolas,Menlo,monospace;padding:4px 6px;border:1px solid var(--line);border-radius:5px}table.dht td.var input{background:#fff4c2;border-color:#d6b13a}
+table.dht select{font:inherit;padding:3px}td.act button{padding:1px 7px;margin-right:2px}
+.dhbtns{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:4px}.dhtxt{display:flex;gap:5px;align-items:center;font-size:12px}
+table.grid tr.best td{background:#eaf6ea;font-weight:600}
+.callout{background:#eef4ff;border:1px solid #c9d8f5;border-radius:8px;padding:9px 12px;margin:0 0 12px}
 </style></head>
 <body>
 <header><button id="menu" aria-label="Menu">☰</button><a class="logo" href="#home">34753 Robotics <span>exam handbook</span></a>
@@ -371,6 +379,59 @@ RB.ikRP = function (a, x, y) {
     out.push({ d, t1: normDeg(t * R2D) });
   }
   return { reachable: true, sols: out };
+};
+
+/* numeric inverse kinematics for a DH chain.
+   rows: DH rows (joint value = initial guess). target: {p:[x|null,y|null,z|null], R: 3x3 or null}.
+   opts: {starts, constraints:[{i, op, v}], seed} ; returns distinct solutions sorted. */
+RB.ikNumeric = function (rows, target, opts) {
+  opts = opts || {}; const n = rows.length;
+  const L = Math.max(1e-9, rows.reduce((s, r) => s + Math.abs(r.a) + Math.abs(r.d), 0) + (target.p ? RB.norm(target.p.map(x => x || 0)) : 0));
+  const setQ = q => rows.map((r, i) => Object.assign({}, r, r.type === 'R' ? { theta: q[i] } : { d: q[i] }));
+  const q0 = rows.map(r => r.type === 'R' ? r.theta : r.d);
+  const resid = q => {
+    const T = RB.fk(setQ(q)).T, p = RB.pof(T), e = [];
+    if (target.p) target.p.forEach((t, k) => { if (t != null) e.push(p[k] - t); });
+    if (target.R) { const R = RB.Rof(T); for (let c = 0; c < 3; c++) for (let k = 0; k < 3; k++) e.push(L * 0.5 * (R[k][c] - target.R[k][c])); }
+    return e;
+  };
+  // scale: work in radians for revolute and units of L for prismatic
+  const toX = q => q.map((v, i) => rows[i].type === 'R' ? v * D2R : v / L);
+  const toQ = x => x.map((v, i) => rows[i].type === 'R' ? v * R2D : v * L);
+  const F = x => resid(toQ(x));
+  let seed = opts.seed || 12345; const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  const x0q = toX(q0);
+  const randX = () => rows.map(r => r.type === 'R' ? (rnd() * 2 - 1) * Math.PI : (rnd() * 2 - 1) * 1.5);
+  // joints that never move the target quantities (e.g. last revolute joint for a position-only target) are frozen
+  const frozen = rows.map(() => true);
+  for (let k = 0; k < 6; k++) { const xr = k ? randX() : x0q, e0 = F(xr); for (let j = 0; j < n; j++) { if (!frozen[j]) continue; const xp = xr.slice(); xp[j] += 1e-3; const ep = F(xp); if (ep.some((v, i) => Math.abs(v - e0[i]) > 1e-9 * L)) frozen[j] = false; } }
+  const starts = [x0q];
+  const nS = opts.starts || 80;
+  for (let k = 1; k < nS; k++) starts.push(randX().map((v, j) => frozen[j] ? x0q[j] : v));
+  const sols = [];
+  const tol = 1e-9 * L;
+  for (const x0 of starts) {
+    let x = x0.slice(), e = F(x), err = RB.norm(e), lam = 1e-3;
+    for (let it = 0; it < 300 && err > tol; it++) {
+      const m = e.length, J = RB.zeros(m, n), h = 1e-7;
+      for (let j = 0; j < n; j++) { if (frozen[j]) continue; const xp = x.slice(); xp[j] += h; const ep = F(xp); for (let k = 0; k < m; k++) J[k][j] = (ep[k] - e[k]) / h; }
+      const JT = RB.T(J), A = RB.mul(JT, J); for (let j = 0; j < n; j++) A[j][j] += lam * (1 + A[j][j]);
+      let dx; try { dx = RB.solve(A, RB.mul(JT, e)); } catch (er) { break; }
+      const xn = x.map((v, j) => v - dx[j]), en = F(xn), errn = RB.norm(en);
+      if (errn < err) { x = xn; e = en; err = errn; lam = Math.max(lam / 3, 1e-12); } else { lam *= 4; if (lam > 1e8) break; }
+    }
+    if (err > 1e-6 * L) continue;
+    const q = toQ(x).map((v, i) => rows[i].type === 'R' ? normDeg(v) : v);
+    if (sols.some(s => s.q.every((v, i) => Math.abs(rows[i].type === 'R' ? normDeg(v - q[i]) : v - q[i]) < (rows[i].type === 'R' ? 1e-3 : 1e-5 * L)))) continue;
+    sols.push({ q, err });
+  }
+  const cons = opts.constraints || [];
+  const ok = q => cons.every(c => { const v = q[c.i]; return c.op === '>' ? v > c.v : c.op === '<' ? v < c.v : c.op === '>=' ? v >= c.v : v <= c.v; });
+  const dist = q => q.reduce((s, v, i) => s + Math.abs(rows[i].type === 'R' ? normDeg(v - q0[i]) * D2R : (v - q0[i]) / L), 0);
+  sols.forEach(s => { s.ok = ok(s.q); s.dist = dist(s.q); });
+  sols.sort((a, b) => (b.ok - a.ok) || (a.dist - b.dist));
+  const active = frozen.filter(x => !x).length;
+  return { sols, frozen, redundant: active > (target.p ? target.p.filter(t => t != null).length : 0) + (target.R ? 3 : 0) };
 };
 
 /* ---------- trajectories ---------- */
@@ -1173,7 +1234,7 @@ add({
   id: 'dhfk', topic: 'dh', title: 'DH table → A matrices, forward kinematics, Jacobian and velocities',
   desc: dhRowsHelp + ' A<sub>i</sub> = R<sub>z,θ</sub> T<sub>z,d</sub> T<sub>x,a</sub> R<sub>x,α</sub>.',
   inputs: [
-    { id: 'tab', label: 'DH table (type θ d a α)', type: 'area', rows: 5, def: 'R 30 0 1 0\nR 45 0 1 0' },
+    { id: 'tab', label: 'DH table (one row per joint)', type: 'dh', rows: 5, def: 'R 30 0 1 0\nR 45 0 1 0' },
     { id: 'qd', label: 'Joint velocities q̇ (rad/s for R, length/s for P), optional', type: 'text', def: '' },
     { id: 'pt', label: 'Jacobian point: origin of frame n (default) or a point in base coordinates', type: 'text', def: '' }
   ],
@@ -1205,6 +1266,81 @@ add({
       const xi = RB.mul(J, qd);
       o.answer('ξ = J q̇: v = ' + UI.vecHTML(xi.slice(0, 3)) + ', ω = ' + UI.vecHTML(xi.slice(3)));
     }
+  }
+});
+
+function parseCons(src, rows) {
+  const out = [];
+  for (const part of src.split(/[,;\n]|\band\b/)) {
+    const t = part.trim(); if (!t) continue;
+    const m = /^(q|θ|theta|th|d)\s*_?(\d+)\s*(>=|<=|>|<|≥|≤)\s*(.+)$/i.exec(t);
+    if (!m) throw new Error('cannot read constraint "' + t + '". Use e.g. "d2 > 0" or "q2 < 0"');
+    const i = +m[2] - 1; if (i < 0 || i >= rows.length) throw new Error('joint ' + m[2] + ' does not exist');
+    const op = m[3] === '≥' ? '>=' : m[3] === '≤' ? '<=' : m[3];
+    out.push({ i, op, v: RB.num(m[4]), txt: t });
+  }
+  return out;
+}
+const jname = (rows, i) => (rows[i].type === 'R' ? 'θ' : 'd') + '<sub>' + (i + 1) + '</sub>';
+add({
+  id: 'chain', topic: 'dh', title: 'Serial-chain builder: any mix of revolute and prismatic joints (FK, Jacobian, numeric IK)',
+  desc: 'Build the arm row by row with <b>+ Revolute joint</b> / <b>+ Prismatic joint</b>, reorder with ↑ ↓, and switch a row between R and P. The shaded cell is the joint variable: it is the current configuration for forward kinematics and the Jacobian, and the starting guess for inverse kinematics. Fill in a target to solve the inverse kinematics numerically (many random starts, damped least squares), so every distinct solution (elbow up / down, ±d, …) is listed. Use <code>*</code> for coordinates you do not care about, and constraints such as <code>d2 &gt; 0, q2 &lt; 0</code> to pick the branch the problem asks for. A<sub>i</sub> = R<sub>z,θ</sub> T<sub>z,d</sub> T<sub>x,a</sub> R<sub>x,α</sub>.',
+  inputs: [
+    { id: 'tab', label: 'Joints (DH convention)', type: 'dh', rows: 5, def: 'R 0 0 90 90\nP 0 10 0 0' },
+    { id: 'p', label: 'IK target position x y z (* = free; empty = no IK)', type: 'text', def: '94.822 28.102 0' },
+    { id: 'R', label: 'IK target orientation R (3×3, optional)', type: 'area', rows: 3, def: '' },
+    { id: 'cons', label: 'Constraints for choosing the solution (e.g. d2 > 0, q1 < 90)', type: 'text', def: 'd2 > 0' },
+    { id: 'qd', label: 'Joint velocities q̇ for ξ = J q̇ (optional)', type: 'text', def: '' }
+  ],
+  presets: [
+    { id: 'm25q23', name: 'Re-exam May 2025 Q2.3: R + P arm, a = 90, o₂ = (94.822, 28.102)', vals: { tab: 'R 0 0 90 90\nP 0 10 0 0', p: '94.822 28.102 0', R: '', cons: 'd2 > 0', qd: '' }, expect: 'θ₁ = 41°, d₂ = 41 mm', note: 'DH rows read from x = d sθ + a cθ, y = −d cθ + a sθ: joint 1 is R with a₁ = 90, α₁ = 90°, joint 2 is P along the new z. The other solution has d₂ &lt; 0 and is rejected by the constraint.' },
+    { id: 'w25q23', name: 'Exam Winter 2025 Q2.3: RR 391 / 302 → (0, 592.7)', vals: { tab: 'R 0 0 391 0\nR 30 0 302 0', p: '0 592.7 *', R: '', cons: 'q2 > 0', qd: '' }, expect: 'θ₁ = 63°, θ₂ = 63°' },
+    { id: 'e16p45', name: 'Exam 2016 P4.5: RR l = 0.1 → (0, −0.1)', vals: { tab: 'R 0 0 0.1 0\nR 0 0 0.1 0', p: '0 -0.1 *', R: '', cons: '', qd: '' }, expect: '(q₁, q₂) = (−30°, −120°) or (−150°, 120°)' },
+    { id: 'e20p2', name: 'Exam 2020 P2: R P R R arm (FK + velocity at θ₁=135°, d₂=200, θ₃=45°, θ₄=−60°)', vals: { tab: 'R 135 100 0 90\nP 90 200 0 90\nR 45 0 60 90\nR -60 0 0 90', p: '', R: '', cons: '', qd: '0.0025*pi 0 0 0' }, expect: 'o₄ = (171.4, 171.4, 142.4); v = (−1.346, 1.346, 0) mm/s' },
+    { id: 'e20p2ik', name: 'Exam 2020 P2 arm: IK back to its own o₄ (redundant check)', vals: { tab: 'R 120 100 0 90\nP 90 150 0 90\nR 30 0 60 90\nR -40 0 0 90', p: '171.4214 171.4214 142.4264', R: '', cons: 'd2 > 0', qd: '' }, expect: 'θ₁ = 135°, d₂ = 200, θ₃ = 45° (θ₄ does not move o₄)', note: 'θ₄ rotates about an axis through o₄, so only θ₁, d₂, θ₃ are solved from the 3 position equations.' },
+    { id: 'stanford', name: 'Stanford arm R R P + spherical wrist (d₂ = 0.1): reach (0.3, 0.2, 0.4)', vals: { tab: 'R 0 0 0 -90\nR 0 0.1 0 90\nP 0 0.5 0 0\nR 0 0 0 -90\nR 0 0 0 90\nR 0 0 0 0', p: '0.3 0.2 0.4', R: '0 0 1\n0 1 0\n-1 0 0', cons: 'd3 > 0', qd: '' }, note: 'Full pose target (position + orientation): 6 equations, 6 joints, so a finite set of solutions.' }
+  ],
+  run(v, o) {
+    const rows = parseDH(v.raw('tab'));
+    const { As, Ts, T } = RB.fk(rows);
+    const n = rows.length;
+    o.p('Chain: ' + rows.map((r, i) => (r.type === 'R' ? 'R' : 'P') + '<sub>' + (i + 1) + '</sub>').join(' – ') + ' (' + n + ' joint' + (n > 1 ? 's' : '') + ')');
+    o.title('Forward kinematics at the current joint values');
+    o.mat(T, 'T<sub>' + n + '</sub><sup>0</sup>');
+    o.kv([['o<sub>' + n + '</sub>', UI.vecHTML(RB.pof(T))]]);
+    o.details('A matrices and partial products', '<div class="mats">' + As.map((A, i) => M(A, 'A<sub>' + (i + 1) + '</sub>')).join('') + '</div><div class="mats">' + Ts.slice(1).map((Tt, i) => M(Tt, 'T<sub>' + (i + 1) + '</sub><sup>0</sup>')).join('') + '</div>');
+    const J = RB.jacobian(rows, Ts, null);
+    o.details('Geometric Jacobian J (rank ' + RB.rank(J, 1e-8) + ')', M(J, 'J') + '<ol class="steps">' + rows.map((r, i) => '<li>' + jname(rows, i) + ': z<sub>' + i + '</sub> = ' + UI.vecHTML(RB.Rof(Ts[i]).map(x => x[2])) + ', o<sub>' + i + '</sub> = ' + UI.vecHTML(RB.pof(Ts[i])) + ' → ' + (r.type === 'R' ? 'J<sub>v</sub> = z × (o<sub>n</sub> − o<sub>' + i + '</sub>), J<sub>ω</sub> = z' : 'J<sub>v</sub> = z, J<sub>ω</sub> = 0') + '</li>').join('') + '</ol>');
+    if (v.raw('qd').trim()) {
+      const qd = RB.vec(v.raw('qd')); if (qd.length !== n) throw new Error('need ' + n + ' joint velocities');
+      const xi = RB.mul(J, qd);
+      o.answer('ξ = J q̇: v = ' + UI.vecHTML(xi.slice(0, 3)) + ', ω = ' + UI.vecHTML(xi.slice(3)));
+    }
+    const ps = v.raw('p').trim(), Rs = v.raw('R').trim();
+    if (!ps && !Rs) { o.note('Fill in a target position to solve the inverse kinematics.'); return; }
+    let p = null;
+    if (ps) { const t = RB.splitTop(ps.replace(/[,()\[\]]/g, ' ').replace(/(^|\s)[*?](?=\s|$)/g, ' ? ')); if (t.length < 2 || t.length > 3) throw new Error('target position needs x y (z)'); p = [0, 1, 2].map(k => t[k] == null || t[k] === '*' || t[k] === '?' ? null : RB.num(t[k])); }
+    let R = null;
+    if (Rs) { R = Rs.split(/\n|;/).map(r => r.trim()).filter(r => r).map(r => RB.splitTop(r.replace(/,/g, ' ')).map(x => RB.num(x))); if (R.length < 3 || R.some(r => r.length < 3)) throw new Error('target orientation must be 3×3'); R = R.slice(0, 3).map(r => r.slice(0, 3)); }
+    const cons = parseCons(v.raw('cons'), rows);
+    const res = RB.ikNumeric(rows, { p, R }, { constraints: cons });
+    o.title('Inverse kinematics');
+    const neq = (p ? p.filter(x => x != null).length : 0) + (R ? 3 : 0);
+    o.p('Target: ' + (p ? 'o<sub>' + n + '</sub> = (' + p.map(x => x == null ? '*' : f(x)).join(', ') + ')' : '') + (R ? (p ? ' and ' : '') + 'orientation R' : '') + '. ' + neq + ' equation' + (neq > 1 ? 's' : '') + ', ' + n + ' unknown' + (n > 1 ? 's' : '') + '.');
+    if (!res.sols.length) { o.warn('No configuration reaches this target (searched 80 starting points). The target is probably outside the workspace, or a fixed DH parameter is wrong.'); return; }
+    const fz = res.frozen.map((z, i) => z ? jname(rows, i) : null).filter(x => x);
+    if (fz.length) o.note(fz.join(', ') + (fz.length > 1 ? ' do' : ' does') + ' not change the target, so ' + (fz.length > 1 ? 'they keep' : 'it keeps') + ' the value from the table.');
+    if (res.redundant) o.warn('More joints than equations: there are infinitely many solutions. The list shows the distinct ones found, closest to your starting guess first. Fix a joint by adding constraints, or add an orientation target.');
+    const best = res.sols[0];
+    if (cons.length && !best.ok) o.warn('No solution satisfies all constraints (' + cons.map(c => c.txt).join(', ') + '). Showing every solution found.');
+    o.answer((cons.length && best.ok ? 'Solution satisfying ' + cons.map(c => c.txt).join(', ') + ': ' : 'Closest solution to the starting guess: ') + best.q.map((x, i) => jname(rows, i) + ' = ' + (rows[i].type === 'R' ? deg(x) : f(x, 4))).join(', '));
+    const shown = res.sols.slice(0, res.redundant ? 6 : 12);
+    o.h('<table class="grid"><tr><th>#</th>' + rows.map((r, i) => '<th>' + jname(rows, i) + '</th>').join('') + '<th>o<sub>' + n + '</sub> reached</th><th>residual</th>' + (cons.length ? '<th>constraints</th>' : '') + '</tr>' + shown.map((s, k) => {
+      const Tq = RB.fk(rows.map((r, i) => Object.assign({}, r, r.type === 'R' ? { theta: s.q[i] } : { d: s.q[i] }))).T;
+      return '<tr' + (k === 0 ? ' class="best"' : '') + '><td>' + (k + 1) + '</td>' + s.q.map((x, i) => '<td>' + (rows[i].type === 'R' ? deg(x) : f(x, 4)) + '</td>').join('') + '<td>' + UI.vecHTML(RB.pof(Tq)) + '</td><td>' + f(s.err, 2) + '</td>' + (cons.length ? '<td>' + (s.ok ? '✓' : '✗') + '</td>' : '') + '</tr>';
+    }).join('') + '</table>');
+    if (res.sols.length > shown.length) o.note((res.sols.length - shown.length) + ' more solutions not shown.');
+    o.note('Angles are wrapped to (−180°, 180°]. If the exam uses another range, add 360° where needed. Put a solution back into the table (shaded cells) to see its T matrix and Jacobian.');
   }
 });
 
@@ -1891,6 +2027,7 @@ NOTES.dh = `
 </div>
 </div>`;
 NOTES.ik = `
+<div class="callout"><b>Any arm, any joint order:</b> the <a href="#c/chain">serial-chain builder</a> takes a DH table with any mix of revolute and prismatic joints, and solves the inverse kinematics numerically (all branches, with constraints like d2 &gt; 0). Use the closed-form calculators below when you need to show the derivation.</div>
 <div class="cols">
 <div>
 <h3>Planar 2R arm</h3>
@@ -2079,6 +2216,7 @@ const FINDER = [
     ['Q2.1', 'Count joints and links of an exploded robot', null, null, 'concept'],
     ['Q2.2', 'DH parameters of a 6-DoF robot from a figure', 'dhfk', null, 'fig'],
     ['Q2.3', 'Inverse kinematics, 391/302 arm → (0, 592.7)', 'ik2r', 'w25q23', 'opt'],
+    ['Q2.3', 'Same, with the general serial-chain builder', 'chain', 'w25q23', 'opt'],
     ['Q3.1', 'Velocity of point A from a given Jacobian', 'jac', 'w25q31', 'opt'],
     ['Q3.2', 'Quintic coefficients', 'poly', 'w25q32', 'opt'],
     ['Q4.1–4.4', 'Keyboard “CIAO”: camera pose, pixels and base coordinates', 'proj', 'w25q44', 'fig'],
@@ -2089,6 +2227,7 @@ const FINDER = [
     ['Q1.2', 'H₄¹ from the frames figure', 'frames', 'm25q12', 'opt'],
     ['Q2.1–2.2', 'Which frame belongs to which link; realistic DH values', null, null, 'fig'],
     ['Q2.3', 'Inverse kinematics of an R + P arm', 'ikrp', 'm25q23', 'opt'],
+    ['Q2.3', 'Same, with the general serial-chain builder', 'chain', 'm25q23', 'opt'],
     ['Q3.1', 'Velocity of A from a given Jacobian', 'jac', 'm25q31', 'opt'],
     ['Q3.2', 'Quintic coefficients', 'poly', 'm25q32', 'opt'],
     ['Q4.1–4.5', 'Police drone: pixels, mm, metres, altitude, take-off point', 'drone', 'm25q4', 'opt'],
@@ -2101,6 +2240,7 @@ const FINDER = [
     ['P4.2 / P4.4', 'Velocity in frame 0; ball in the robot base frame', 'matlab', 'e16p4', 'ok'],
     ['P4.3', 'Ball pixel → camera coordinates', 'backproj', 'e16p43', 'ok'],
     ['P4.5', 'Joint angles to reach the ball', 'ik2r', 'e16p45', 'ok'],
+    ['P4.5', 'Same, with the general serial-chain builder', 'chain', 'e16p45', 'ok'],
     ['P5', 'PD + feed-forward loop, Kp for |e_ss| ≤ 0.01', 'loop', 'e16p5', 'ok']] },
   { src: 'Exam 2017', items: [
     ['P1', 'DH parameters from a matrix', 'dhA', 'e17p1', 'ok'],
@@ -2164,6 +2304,7 @@ function nav() {
 function inputHTML(c, i, val) {
   const id = c.id + '__' + i.id;
   let ctl;
+  if (i.type === 'dh') return '<div class="in wide dhwrap"><span>' + i.label + '</span><div class="dhed"></div><label class="dhtxt"><input type="checkbox" class="dhtoggle"> edit as text</label><textarea id="' + id + '" rows="' + (i.rows || 4) + '" spellcheck="false" hidden>' + esc(val) + '</textarea></div>';
   if (i.type === 'area') ctl = '<textarea id="' + id + '" rows="' + (i.rows || 3) + '" spellcheck="false">' + esc(val) + '</textarea>';
   else if (i.type === 'select') ctl = '<select id="' + id + '">' + i.opts.map(([v, l]) => '<option value="' + esc(v) + '"' + (v === val ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select>';
   else ctl = '<input id="' + id + '" type="text" spellcheck="false" autocomplete="off" value="' + esc(val) + '">';
@@ -2179,6 +2320,27 @@ function cardHTML(c) {
     '<div class="expect" hidden></div>' +
     '<div class="inputs">' + c.inputs.map(i => inputHTML(c, i, vals[i.id])).join('') + '</div>' +
     '<div class="out"></div></section>';
+}
+function dhRender(wrap) {
+  const ta = wrap.querySelector('textarea'), ed = wrap.querySelector('.dhed');
+  const rows = ta.value.split('\n').map(l => l.replace(/%.*$|#.*$/, '').trim()).filter(l => l).map(l => { const t = RB.splitTop(l.replace(/,/g, ' ')); return { type: (t[0] || 'R').toUpperCase(), f: [t[1] || '0', t[2] || '0', t[3] || '0', t[4] || '0'] }; });
+  const cell = (r, k, j) => { const varc = (r.type === 'R' && k === 0) || (r.type === 'P' && k === 1); return '<td class="' + (varc ? 'var' : '') + '"><input data-r="' + j + '" data-k="' + k + '" value="' + esc(r.f[k]) + '" spellcheck="false" title="' + (varc ? 'joint variable: current value / initial guess' : 'fixed parameter') + '"></td>'; };
+  ed.innerHTML = '<table class="dht"><tr><th>joint</th><th>type</th><th>θ (°)</th><th>d</th><th>a</th><th>α (°)</th><th></th></tr>' + rows.map((r, j) =>
+    '<tr><td>' + (j + 1) + '</td><td><select data-r="' + j + '" data-k="t"><option value="R"' + (r.type === 'R' ? ' selected' : '') + '>Revolute</option><option value="P"' + (r.type === 'P' ? ' selected' : '') + '>Prismatic</option></select></td>' + [0, 1, 2, 3].map(k => cell(r, k, j)).join('') +
+    '<td class="act"><button data-r="' + j + '" data-a="up" title="move up">↑</button><button data-r="' + j + '" data-a="down" title="move down">↓</button><button data-r="' + j + '" data-a="del" title="remove">✕</button></td></tr>').join('') + '</table>' +
+    '<div class="dhbtns"><button data-a="addR">+ Revolute joint</button><button data-a="addP">+ Prismatic joint</button><span class="mute small">Shaded cell = joint variable (its value is the current configuration, and the starting guess for inverse kinematics).</span></div>';
+  wrap._rows = rows;
+}
+function dhWire(wrap) {
+  const ta = wrap.querySelector('textarea');
+  const save = (rerender) => { ta.value = wrap._rows.map(r => r.type + '  ' + r.f.join('  ')).join('\n'); if (rerender) dhRender(wrap); ta.dispatchEvent(new Event('input', { bubbles: true })); };
+  wrap.addEventListener('input', e => { const t = e.target; if (t === ta) { if (!wrap.querySelector('.dhtoggle').checked) return; dhRender(wrap); return; } if (t.dataset.k != null && t.tagName === 'INPUT') { wrap._rows[+t.dataset.r].f[+t.dataset.k] = t.value; save(false); e.stopPropagation(); } });
+  wrap.addEventListener('change', e => { const t = e.target; if (t.classList.contains('dhtoggle')) { ta.hidden = !t.checked; return; } if (t.dataset.k === 't') { wrap._rows[+t.dataset.r].type = t.value; save(true); } e.stopPropagation(); });
+  wrap.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; e.preventDefault(); const a = b.dataset.a, j = +b.dataset.r, R = wrap._rows;
+    if (a === 'addR') R.push({ type: 'R', f: ['0', '0', '1', '0'] }); else if (a === 'addP') R.push({ type: 'P', f: ['0', '1', '0', '0'] });
+    else if (a === 'del') R.splice(j, 1); else if (a === 'up' && j > 0) [R[j - 1], R[j]] = [R[j], R[j - 1]]; else if (a === 'down' && j < R.length - 1) [R[j + 1], R[j]] = [R[j], R[j + 1]];
+    save(true); });
+  dhRender(wrap);
 }
 function readVals(c, card) { const v = {}; c.inputs.forEach(i => { v[i.id] = $('#' + c.id + '__' + i.id, card).value; }); return v; }
 function accessor(vals) {
@@ -2198,6 +2360,7 @@ function loadPreset(c, card, pid) {
   const p = c.presets.find(x => x.id === pid);
   const vals = {}; c.inputs.forEach(i => vals[i.id] = i.def); if (p) Object.assign(vals, p.vals);
   c.inputs.forEach(i => { const el = $('#' + c.id + '__' + i.id, card); el.value = vals[i.id] == null ? '' : vals[i.id]; });
+  card.querySelectorAll('.dhwrap').forEach(dhRender);
   const ex = $('.expect', card);
   if (p && (p.expect || p.note)) { ex.hidden = false; ex.innerHTML = (p.expect ? '<b>Published / expected answer:</b> ' + p.expect : '') + (p.note ? '<div class="pnote"><b>Note:</b> ' + p.note + '</div>' : ''); }
   else { ex.hidden = true; ex.innerHTML = ''; }
@@ -2206,6 +2369,7 @@ function loadPreset(c, card, pid) {
 }
 function wire(card) {
   const c = byId[card.dataset.id]; let timer = null;
+  card.querySelectorAll('.dhwrap').forEach(dhWire);
   card.addEventListener('input', e => { if (e.target.classList.contains('preset')) return; clearTimeout(timer); timer = setTimeout(() => compute(c, card), 250); });
   card.addEventListener('change', e => { if (e.target.classList.contains('preset')) { if (e.target.value) { loadPreset(c, card, e.target.value); history.replaceState(null, '', '#c/' + c.id + '/' + e.target.value); } } else compute(c, card); });
   const rb = $('.reset', card); if (rb) rb.addEventListener('click', () => loadPreset(c, card, null));

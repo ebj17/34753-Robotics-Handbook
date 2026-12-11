@@ -202,7 +202,7 @@ add({
   id: 'dhfk', topic: 'dh', title: 'DH table → A matrices, forward kinematics, Jacobian and velocities',
   desc: dhRowsHelp + ' A<sub>i</sub> = R<sub>z,θ</sub> T<sub>z,d</sub> T<sub>x,a</sub> R<sub>x,α</sub>.',
   inputs: [
-    { id: 'tab', label: 'DH table (type θ d a α)', type: 'area', rows: 5, def: 'R 30 0 1 0\nR 45 0 1 0' },
+    { id: 'tab', label: 'DH table (one row per joint)', type: 'dh', rows: 5, def: 'R 30 0 1 0\nR 45 0 1 0' },
     { id: 'qd', label: 'Joint velocities q̇ (rad/s for R, length/s for P), optional', type: 'text', def: '' },
     { id: 'pt', label: 'Jacobian point: origin of frame n (default) or a point in base coordinates', type: 'text', def: '' }
   ],
@@ -234,6 +234,81 @@ add({
       const xi = RB.mul(J, qd);
       o.answer('ξ = J q̇: v = ' + UI.vecHTML(xi.slice(0, 3)) + ', ω = ' + UI.vecHTML(xi.slice(3)));
     }
+  }
+});
+
+function parseCons(src, rows) {
+  const out = [];
+  for (const part of src.split(/[,;\n]|\band\b/)) {
+    const t = part.trim(); if (!t) continue;
+    const m = /^(q|θ|theta|th|d)\s*_?(\d+)\s*(>=|<=|>|<|≥|≤)\s*(.+)$/i.exec(t);
+    if (!m) throw new Error('cannot read constraint "' + t + '". Use e.g. "d2 > 0" or "q2 < 0"');
+    const i = +m[2] - 1; if (i < 0 || i >= rows.length) throw new Error('joint ' + m[2] + ' does not exist');
+    const op = m[3] === '≥' ? '>=' : m[3] === '≤' ? '<=' : m[3];
+    out.push({ i, op, v: RB.num(m[4]), txt: t });
+  }
+  return out;
+}
+const jname = (rows, i) => (rows[i].type === 'R' ? 'θ' : 'd') + '<sub>' + (i + 1) + '</sub>';
+add({
+  id: 'chain', topic: 'dh', title: 'Serial-chain builder: any mix of revolute and prismatic joints (FK, Jacobian, numeric IK)',
+  desc: 'Build the arm row by row with <b>+ Revolute joint</b> / <b>+ Prismatic joint</b>, reorder with ↑ ↓, and switch a row between R and P. The shaded cell is the joint variable: it is the current configuration for forward kinematics and the Jacobian, and the starting guess for inverse kinematics. Fill in a target to solve the inverse kinematics numerically (many random starts, damped least squares), so every distinct solution (elbow up / down, ±d, …) is listed. Use <code>*</code> for coordinates you do not care about, and constraints such as <code>d2 &gt; 0, q2 &lt; 0</code> to pick the branch the problem asks for. A<sub>i</sub> = R<sub>z,θ</sub> T<sub>z,d</sub> T<sub>x,a</sub> R<sub>x,α</sub>.',
+  inputs: [
+    { id: 'tab', label: 'Joints (DH convention)', type: 'dh', rows: 5, def: 'R 0 0 90 90\nP 0 10 0 0' },
+    { id: 'p', label: 'IK target position x y z (* = free; empty = no IK)', type: 'text', def: '94.822 28.102 0' },
+    { id: 'R', label: 'IK target orientation R (3×3, optional)', type: 'area', rows: 3, def: '' },
+    { id: 'cons', label: 'Constraints for choosing the solution (e.g. d2 > 0, q1 < 90)', type: 'text', def: 'd2 > 0' },
+    { id: 'qd', label: 'Joint velocities q̇ for ξ = J q̇ (optional)', type: 'text', def: '' }
+  ],
+  presets: [
+    { id: 'm25q23', name: 'Re-exam May 2025 Q2.3: R + P arm, a = 90, o₂ = (94.822, 28.102)', vals: { tab: 'R 0 0 90 90\nP 0 10 0 0', p: '94.822 28.102 0', R: '', cons: 'd2 > 0', qd: '' }, expect: 'θ₁ = 41°, d₂ = 41 mm', note: 'DH rows read from x = d sθ + a cθ, y = −d cθ + a sθ: joint 1 is R with a₁ = 90, α₁ = 90°, joint 2 is P along the new z. The other solution has d₂ &lt; 0 and is rejected by the constraint.' },
+    { id: 'w25q23', name: 'Exam Winter 2025 Q2.3: RR 391 / 302 → (0, 592.7)', vals: { tab: 'R 0 0 391 0\nR 30 0 302 0', p: '0 592.7 *', R: '', cons: 'q2 > 0', qd: '' }, expect: 'θ₁ = 63°, θ₂ = 63°' },
+    { id: 'e16p45', name: 'Exam 2016 P4.5: RR l = 0.1 → (0, −0.1)', vals: { tab: 'R 0 0 0.1 0\nR 0 0 0.1 0', p: '0 -0.1 *', R: '', cons: '', qd: '' }, expect: '(q₁, q₂) = (−30°, −120°) or (−150°, 120°)' },
+    { id: 'e20p2', name: 'Exam 2020 P2: R P R R arm (FK + velocity at θ₁=135°, d₂=200, θ₃=45°, θ₄=−60°)', vals: { tab: 'R 135 100 0 90\nP 90 200 0 90\nR 45 0 60 90\nR -60 0 0 90', p: '', R: '', cons: '', qd: '0.0025*pi 0 0 0' }, expect: 'o₄ = (171.4, 171.4, 142.4); v = (−1.346, 1.346, 0) mm/s' },
+    { id: 'e20p2ik', name: 'Exam 2020 P2 arm: IK back to its own o₄ (redundant check)', vals: { tab: 'R 120 100 0 90\nP 90 150 0 90\nR 30 0 60 90\nR -40 0 0 90', p: '171.4214 171.4214 142.4264', R: '', cons: 'd2 > 0', qd: '' }, expect: 'θ₁ = 135°, d₂ = 200, θ₃ = 45° (θ₄ does not move o₄)', note: 'θ₄ rotates about an axis through o₄, so only θ₁, d₂, θ₃ are solved from the 3 position equations.' },
+    { id: 'stanford', name: 'Stanford arm R R P + spherical wrist (d₂ = 0.1): reach (0.3, 0.2, 0.4)', vals: { tab: 'R 0 0 0 -90\nR 0 0.1 0 90\nP 0 0.5 0 0\nR 0 0 0 -90\nR 0 0 0 90\nR 0 0 0 0', p: '0.3 0.2 0.4', R: '0 0 1\n0 1 0\n-1 0 0', cons: 'd3 > 0', qd: '' }, note: 'Full pose target (position + orientation): 6 equations, 6 joints, so a finite set of solutions.' }
+  ],
+  run(v, o) {
+    const rows = parseDH(v.raw('tab'));
+    const { As, Ts, T } = RB.fk(rows);
+    const n = rows.length;
+    o.p('Chain: ' + rows.map((r, i) => (r.type === 'R' ? 'R' : 'P') + '<sub>' + (i + 1) + '</sub>').join(' – ') + ' (' + n + ' joint' + (n > 1 ? 's' : '') + ')');
+    o.title('Forward kinematics at the current joint values');
+    o.mat(T, 'T<sub>' + n + '</sub><sup>0</sup>');
+    o.kv([['o<sub>' + n + '</sub>', UI.vecHTML(RB.pof(T))]]);
+    o.details('A matrices and partial products', '<div class="mats">' + As.map((A, i) => M(A, 'A<sub>' + (i + 1) + '</sub>')).join('') + '</div><div class="mats">' + Ts.slice(1).map((Tt, i) => M(Tt, 'T<sub>' + (i + 1) + '</sub><sup>0</sup>')).join('') + '</div>');
+    const J = RB.jacobian(rows, Ts, null);
+    o.details('Geometric Jacobian J (rank ' + RB.rank(J, 1e-8) + ')', M(J, 'J') + '<ol class="steps">' + rows.map((r, i) => '<li>' + jname(rows, i) + ': z<sub>' + i + '</sub> = ' + UI.vecHTML(RB.Rof(Ts[i]).map(x => x[2])) + ', o<sub>' + i + '</sub> = ' + UI.vecHTML(RB.pof(Ts[i])) + ' → ' + (r.type === 'R' ? 'J<sub>v</sub> = z × (o<sub>n</sub> − o<sub>' + i + '</sub>), J<sub>ω</sub> = z' : 'J<sub>v</sub> = z, J<sub>ω</sub> = 0') + '</li>').join('') + '</ol>');
+    if (v.raw('qd').trim()) {
+      const qd = RB.vec(v.raw('qd')); if (qd.length !== n) throw new Error('need ' + n + ' joint velocities');
+      const xi = RB.mul(J, qd);
+      o.answer('ξ = J q̇: v = ' + UI.vecHTML(xi.slice(0, 3)) + ', ω = ' + UI.vecHTML(xi.slice(3)));
+    }
+    const ps = v.raw('p').trim(), Rs = v.raw('R').trim();
+    if (!ps && !Rs) { o.note('Fill in a target position to solve the inverse kinematics.'); return; }
+    let p = null;
+    if (ps) { const t = RB.splitTop(ps.replace(/[,()\[\]]/g, ' ').replace(/(^|\s)[*?](?=\s|$)/g, ' ? ')); if (t.length < 2 || t.length > 3) throw new Error('target position needs x y (z)'); p = [0, 1, 2].map(k => t[k] == null || t[k] === '*' || t[k] === '?' ? null : RB.num(t[k])); }
+    let R = null;
+    if (Rs) { R = Rs.split(/\n|;/).map(r => r.trim()).filter(r => r).map(r => RB.splitTop(r.replace(/,/g, ' ')).map(x => RB.num(x))); if (R.length < 3 || R.some(r => r.length < 3)) throw new Error('target orientation must be 3×3'); R = R.slice(0, 3).map(r => r.slice(0, 3)); }
+    const cons = parseCons(v.raw('cons'), rows);
+    const res = RB.ikNumeric(rows, { p, R }, { constraints: cons });
+    o.title('Inverse kinematics');
+    const neq = (p ? p.filter(x => x != null).length : 0) + (R ? 3 : 0);
+    o.p('Target: ' + (p ? 'o<sub>' + n + '</sub> = (' + p.map(x => x == null ? '*' : f(x)).join(', ') + ')' : '') + (R ? (p ? ' and ' : '') + 'orientation R' : '') + '. ' + neq + ' equation' + (neq > 1 ? 's' : '') + ', ' + n + ' unknown' + (n > 1 ? 's' : '') + '.');
+    if (!res.sols.length) { o.warn('No configuration reaches this target (searched 80 starting points). The target is probably outside the workspace, or a fixed DH parameter is wrong.'); return; }
+    const fz = res.frozen.map((z, i) => z ? jname(rows, i) : null).filter(x => x);
+    if (fz.length) o.note(fz.join(', ') + (fz.length > 1 ? ' do' : ' does') + ' not change the target, so ' + (fz.length > 1 ? 'they keep' : 'it keeps') + ' the value from the table.');
+    if (res.redundant) o.warn('More joints than equations: there are infinitely many solutions. The list shows the distinct ones found, closest to your starting guess first. Fix a joint by adding constraints, or add an orientation target.');
+    const best = res.sols[0];
+    if (cons.length && !best.ok) o.warn('No solution satisfies all constraints (' + cons.map(c => c.txt).join(', ') + '). Showing every solution found.');
+    o.answer((cons.length && best.ok ? 'Solution satisfying ' + cons.map(c => c.txt).join(', ') + ': ' : 'Closest solution to the starting guess: ') + best.q.map((x, i) => jname(rows, i) + ' = ' + (rows[i].type === 'R' ? deg(x) : f(x, 4))).join(', '));
+    const shown = res.sols.slice(0, res.redundant ? 6 : 12);
+    o.h('<table class="grid"><tr><th>#</th>' + rows.map((r, i) => '<th>' + jname(rows, i) + '</th>').join('') + '<th>o<sub>' + n + '</sub> reached</th><th>residual</th>' + (cons.length ? '<th>constraints</th>' : '') + '</tr>' + shown.map((s, k) => {
+      const Tq = RB.fk(rows.map((r, i) => Object.assign({}, r, r.type === 'R' ? { theta: s.q[i] } : { d: s.q[i] }))).T;
+      return '<tr' + (k === 0 ? ' class="best"' : '') + '><td>' + (k + 1) + '</td>' + s.q.map((x, i) => '<td>' + (rows[i].type === 'R' ? deg(x) : f(x, 4)) + '</td>').join('') + '<td>' + UI.vecHTML(RB.pof(Tq)) + '</td><td>' + f(s.err, 2) + '</td>' + (cons.length ? '<td>' + (s.ok ? '✓' : '✗') + '</td>' : '') + '</tr>';
+    }).join('') + '</table>');
+    if (res.sols.length > shown.length) o.note((res.sols.length - shown.length) + ' more solutions not shown.');
+    o.note('Angles are wrapped to (−180°, 180°]. If the exam uses another range, add 360° where needed. Put a solution back into the table (shaded cells) to see its T matrix and Jacobian.');
   }
 });
 

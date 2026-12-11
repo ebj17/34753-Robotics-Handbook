@@ -73,6 +73,7 @@ NOTES.dh = `
 </div>
 </div>`;
 NOTES.ik = `
+<div class="callout"><b>Any arm, any joint order:</b> the <a href="#c/chain">serial-chain builder</a> takes a DH table with any mix of revolute and prismatic joints, and solves the inverse kinematics numerically (all branches, with constraints like d2 &gt; 0). Use the closed-form calculators below when you need to show the derivation.</div>
 <div class="cols">
 <div>
 <h3>Planar 2R arm</h3>
@@ -261,6 +262,7 @@ const FINDER = [
     ['Q2.1', 'Count joints and links of an exploded robot', null, null, 'concept'],
     ['Q2.2', 'DH parameters of a 6-DoF robot from a figure', 'dhfk', null, 'fig'],
     ['Q2.3', 'Inverse kinematics, 391/302 arm → (0, 592.7)', 'ik2r', 'w25q23', 'opt'],
+    ['Q2.3', 'Same, with the general serial-chain builder', 'chain', 'w25q23', 'opt'],
     ['Q3.1', 'Velocity of point A from a given Jacobian', 'jac', 'w25q31', 'opt'],
     ['Q3.2', 'Quintic coefficients', 'poly', 'w25q32', 'opt'],
     ['Q4.1–4.4', 'Keyboard “CIAO”: camera pose, pixels and base coordinates', 'proj', 'w25q44', 'fig'],
@@ -271,6 +273,7 @@ const FINDER = [
     ['Q1.2', 'H₄¹ from the frames figure', 'frames', 'm25q12', 'opt'],
     ['Q2.1–2.2', 'Which frame belongs to which link; realistic DH values', null, null, 'fig'],
     ['Q2.3', 'Inverse kinematics of an R + P arm', 'ikrp', 'm25q23', 'opt'],
+    ['Q2.3', 'Same, with the general serial-chain builder', 'chain', 'm25q23', 'opt'],
     ['Q3.1', 'Velocity of A from a given Jacobian', 'jac', 'm25q31', 'opt'],
     ['Q3.2', 'Quintic coefficients', 'poly', 'm25q32', 'opt'],
     ['Q4.1–4.5', 'Police drone: pixels, mm, metres, altitude, take-off point', 'drone', 'm25q4', 'opt'],
@@ -283,6 +286,7 @@ const FINDER = [
     ['P4.2 / P4.4', 'Velocity in frame 0; ball in the robot base frame', 'matlab', 'e16p4', 'ok'],
     ['P4.3', 'Ball pixel → camera coordinates', 'backproj', 'e16p43', 'ok'],
     ['P4.5', 'Joint angles to reach the ball', 'ik2r', 'e16p45', 'ok'],
+    ['P4.5', 'Same, with the general serial-chain builder', 'chain', 'e16p45', 'ok'],
     ['P5', 'PD + feed-forward loop, Kp for |e_ss| ≤ 0.01', 'loop', 'e16p5', 'ok']] },
   { src: 'Exam 2017', items: [
     ['P1', 'DH parameters from a matrix', 'dhA', 'e17p1', 'ok'],

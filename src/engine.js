@@ -299,6 +299,59 @@ RB.ikRP = function (a, x, y) {
   return { reachable: true, sols: out };
 };
 
+/* numeric inverse kinematics for a DH chain.
+   rows: DH rows (joint value = initial guess). target: {p:[x|null,y|null,z|null], R: 3x3 or null}.
+   opts: {starts, constraints:[{i, op, v}], seed} ; returns distinct solutions sorted. */
+RB.ikNumeric = function (rows, target, opts) {
+  opts = opts || {}; const n = rows.length;
+  const L = Math.max(1e-9, rows.reduce((s, r) => s + Math.abs(r.a) + Math.abs(r.d), 0) + (target.p ? RB.norm(target.p.map(x => x || 0)) : 0));
+  const setQ = q => rows.map((r, i) => Object.assign({}, r, r.type === 'R' ? { theta: q[i] } : { d: q[i] }));
+  const q0 = rows.map(r => r.type === 'R' ? r.theta : r.d);
+  const resid = q => {
+    const T = RB.fk(setQ(q)).T, p = RB.pof(T), e = [];
+    if (target.p) target.p.forEach((t, k) => { if (t != null) e.push(p[k] - t); });
+    if (target.R) { const R = RB.Rof(T); for (let c = 0; c < 3; c++) for (let k = 0; k < 3; k++) e.push(L * 0.5 * (R[k][c] - target.R[k][c])); }
+    return e;
+  };
+  // scale: work in radians for revolute and units of L for prismatic
+  const toX = q => q.map((v, i) => rows[i].type === 'R' ? v * D2R : v / L);
+  const toQ = x => x.map((v, i) => rows[i].type === 'R' ? v * R2D : v * L);
+  const F = x => resid(toQ(x));
+  let seed = opts.seed || 12345; const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  const x0q = toX(q0);
+  const randX = () => rows.map(r => r.type === 'R' ? (rnd() * 2 - 1) * Math.PI : (rnd() * 2 - 1) * 1.5);
+  // joints that never move the target quantities (e.g. last revolute joint for a position-only target) are frozen
+  const frozen = rows.map(() => true);
+  for (let k = 0; k < 6; k++) { const xr = k ? randX() : x0q, e0 = F(xr); for (let j = 0; j < n; j++) { if (!frozen[j]) continue; const xp = xr.slice(); xp[j] += 1e-3; const ep = F(xp); if (ep.some((v, i) => Math.abs(v - e0[i]) > 1e-9 * L)) frozen[j] = false; } }
+  const starts = [x0q];
+  const nS = opts.starts || 80;
+  for (let k = 1; k < nS; k++) starts.push(randX().map((v, j) => frozen[j] ? x0q[j] : v));
+  const sols = [];
+  const tol = 1e-9 * L;
+  for (const x0 of starts) {
+    let x = x0.slice(), e = F(x), err = RB.norm(e), lam = 1e-3;
+    for (let it = 0; it < 300 && err > tol; it++) {
+      const m = e.length, J = RB.zeros(m, n), h = 1e-7;
+      for (let j = 0; j < n; j++) { if (frozen[j]) continue; const xp = x.slice(); xp[j] += h; const ep = F(xp); for (let k = 0; k < m; k++) J[k][j] = (ep[k] - e[k]) / h; }
+      const JT = RB.T(J), A = RB.mul(JT, J); for (let j = 0; j < n; j++) A[j][j] += lam * (1 + A[j][j]);
+      let dx; try { dx = RB.solve(A, RB.mul(JT, e)); } catch (er) { break; }
+      const xn = x.map((v, j) => v - dx[j]), en = F(xn), errn = RB.norm(en);
+      if (errn < err) { x = xn; e = en; err = errn; lam = Math.max(lam / 3, 1e-12); } else { lam *= 4; if (lam > 1e8) break; }
+    }
+    if (err > 1e-6 * L) continue;
+    const q = toQ(x).map((v, i) => rows[i].type === 'R' ? normDeg(v) : v);
+    if (sols.some(s => s.q.every((v, i) => Math.abs(rows[i].type === 'R' ? normDeg(v - q[i]) : v - q[i]) < (rows[i].type === 'R' ? 1e-3 : 1e-5 * L)))) continue;
+    sols.push({ q, err });
+  }
+  const cons = opts.constraints || [];
+  const ok = q => cons.every(c => { const v = q[c.i]; return c.op === '>' ? v > c.v : c.op === '<' ? v < c.v : c.op === '>=' ? v >= c.v : v <= c.v; });
+  const dist = q => q.reduce((s, v, i) => s + Math.abs(rows[i].type === 'R' ? normDeg(v - q0[i]) * D2R : (v - q0[i]) / L), 0);
+  sols.forEach(s => { s.ok = ok(s.q); s.dist = dist(s.q); });
+  sols.sort((a, b) => (b.ok - a.ok) || (a.dist - b.dist));
+  const active = frozen.filter(x => !x).length;
+  return { sols, frozen, redundant: active > (target.p ? target.p.filter(t => t != null).length : 0) + (target.R ? 3 : 0) };
+};
+
 /* ---------- trajectories ---------- */
 RB.polyTraj = function (order, tA, tB, A, B) {
   // A,B: [q, v, a]; order 3 uses q,v; order 5 uses q,v,a

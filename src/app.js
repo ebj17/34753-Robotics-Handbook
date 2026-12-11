@@ -20,6 +20,7 @@ function nav() {
 function inputHTML(c, i, val) {
   const id = c.id + '__' + i.id;
   let ctl;
+  if (i.type === 'dh') return '<div class="in wide dhwrap"><span>' + i.label + '</span><div class="dhed"></div><label class="dhtxt"><input type="checkbox" class="dhtoggle"> edit as text</label><textarea id="' + id + '" rows="' + (i.rows || 4) + '" spellcheck="false" hidden>' + esc(val) + '</textarea></div>';
   if (i.type === 'area') ctl = '<textarea id="' + id + '" rows="' + (i.rows || 3) + '" spellcheck="false">' + esc(val) + '</textarea>';
   else if (i.type === 'select') ctl = '<select id="' + id + '">' + i.opts.map(([v, l]) => '<option value="' + esc(v) + '"' + (v === val ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select>';
   else ctl = '<input id="' + id + '" type="text" spellcheck="false" autocomplete="off" value="' + esc(val) + '">';
@@ -35,6 +36,27 @@ function cardHTML(c) {
     '<div class="expect" hidden></div>' +
     '<div class="inputs">' + c.inputs.map(i => inputHTML(c, i, vals[i.id])).join('') + '</div>' +
     '<div class="out"></div></section>';
+}
+function dhRender(wrap) {
+  const ta = wrap.querySelector('textarea'), ed = wrap.querySelector('.dhed');
+  const rows = ta.value.split('\n').map(l => l.replace(/%.*$|#.*$/, '').trim()).filter(l => l).map(l => { const t = RB.splitTop(l.replace(/,/g, ' ')); return { type: (t[0] || 'R').toUpperCase(), f: [t[1] || '0', t[2] || '0', t[3] || '0', t[4] || '0'] }; });
+  const cell = (r, k, j) => { const varc = (r.type === 'R' && k === 0) || (r.type === 'P' && k === 1); return '<td class="' + (varc ? 'var' : '') + '"><input data-r="' + j + '" data-k="' + k + '" value="' + esc(r.f[k]) + '" spellcheck="false" title="' + (varc ? 'joint variable: current value / initial guess' : 'fixed parameter') + '"></td>'; };
+  ed.innerHTML = '<table class="dht"><tr><th>joint</th><th>type</th><th>θ (°)</th><th>d</th><th>a</th><th>α (°)</th><th></th></tr>' + rows.map((r, j) =>
+    '<tr><td>' + (j + 1) + '</td><td><select data-r="' + j + '" data-k="t"><option value="R"' + (r.type === 'R' ? ' selected' : '') + '>Revolute</option><option value="P"' + (r.type === 'P' ? ' selected' : '') + '>Prismatic</option></select></td>' + [0, 1, 2, 3].map(k => cell(r, k, j)).join('') +
+    '<td class="act"><button data-r="' + j + '" data-a="up" title="move up">↑</button><button data-r="' + j + '" data-a="down" title="move down">↓</button><button data-r="' + j + '" data-a="del" title="remove">✕</button></td></tr>').join('') + '</table>' +
+    '<div class="dhbtns"><button data-a="addR">+ Revolute joint</button><button data-a="addP">+ Prismatic joint</button><span class="mute small">Shaded cell = joint variable (its value is the current configuration, and the starting guess for inverse kinematics).</span></div>';
+  wrap._rows = rows;
+}
+function dhWire(wrap) {
+  const ta = wrap.querySelector('textarea');
+  const save = (rerender) => { ta.value = wrap._rows.map(r => r.type + '  ' + r.f.join('  ')).join('\n'); if (rerender) dhRender(wrap); ta.dispatchEvent(new Event('input', { bubbles: true })); };
+  wrap.addEventListener('input', e => { const t = e.target; if (t === ta) { if (!wrap.querySelector('.dhtoggle').checked) return; dhRender(wrap); return; } if (t.dataset.k != null && t.tagName === 'INPUT') { wrap._rows[+t.dataset.r].f[+t.dataset.k] = t.value; save(false); e.stopPropagation(); } });
+  wrap.addEventListener('change', e => { const t = e.target; if (t.classList.contains('dhtoggle')) { ta.hidden = !t.checked; return; } if (t.dataset.k === 't') { wrap._rows[+t.dataset.r].type = t.value; save(true); } e.stopPropagation(); });
+  wrap.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; e.preventDefault(); const a = b.dataset.a, j = +b.dataset.r, R = wrap._rows;
+    if (a === 'addR') R.push({ type: 'R', f: ['0', '0', '1', '0'] }); else if (a === 'addP') R.push({ type: 'P', f: ['0', '1', '0', '0'] });
+    else if (a === 'del') R.splice(j, 1); else if (a === 'up' && j > 0) [R[j - 1], R[j]] = [R[j], R[j - 1]]; else if (a === 'down' && j < R.length - 1) [R[j + 1], R[j]] = [R[j], R[j + 1]];
+    save(true); });
+  dhRender(wrap);
 }
 function readVals(c, card) { const v = {}; c.inputs.forEach(i => { v[i.id] = $('#' + c.id + '__' + i.id, card).value; }); return v; }
 function accessor(vals) {
@@ -54,6 +76,7 @@ function loadPreset(c, card, pid) {
   const p = c.presets.find(x => x.id === pid);
   const vals = {}; c.inputs.forEach(i => vals[i.id] = i.def); if (p) Object.assign(vals, p.vals);
   c.inputs.forEach(i => { const el = $('#' + c.id + '__' + i.id, card); el.value = vals[i.id] == null ? '' : vals[i.id]; });
+  card.querySelectorAll('.dhwrap').forEach(dhRender);
   const ex = $('.expect', card);
   if (p && (p.expect || p.note)) { ex.hidden = false; ex.innerHTML = (p.expect ? '<b>Published / expected answer:</b> ' + p.expect : '') + (p.note ? '<div class="pnote"><b>Note:</b> ' + p.note + '</div>' : ''); }
   else { ex.hidden = true; ex.innerHTML = ''; }
@@ -62,6 +85,7 @@ function loadPreset(c, card, pid) {
 }
 function wire(card) {
   const c = byId[card.dataset.id]; let timer = null;
+  card.querySelectorAll('.dhwrap').forEach(dhWire);
   card.addEventListener('input', e => { if (e.target.classList.contains('preset')) return; clearTimeout(timer); timer = setTimeout(() => compute(c, card), 250); });
   card.addEventListener('change', e => { if (e.target.classList.contains('preset')) { if (e.target.value) { loadPreset(c, card, e.target.value); history.replaceState(null, '', '#c/' + c.id + '/' + e.target.value); } } else compute(c, card); });
   const rb = $('.reset', card); if (rb) rb.addEventListener('click', () => loadPreset(c, card, null));

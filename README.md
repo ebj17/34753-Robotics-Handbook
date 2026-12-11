@@ -3,8 +3,9 @@
 Open **`index.html`** in any browser. It is one self-contained file and works offline (no internet needed during the exam).
 
 - 9 topics with formula notes (rotations, DH & forward kinematics, inverse kinematics, Jacobian, trajectories, dynamics, control, vision & sensors, matrix scratchpad).
-- 25 calculators. Each has a **Load a problem** menu with the numbers from a real weekly exercise or exam question; change any value to solve your own variant.
-- **Exam & exercise finder** with 86 problems (weekly exercises 2–8, vision questions, exams 2016–2020, Winter 2025, May 2025), each linking to its prefilled calculator and marked with how it was verified.
+- **Serial-chain builder** (DH & FK topic): add revolute and prismatic joints in any order, reorder or delete them, and get forward kinematics, the Jacobian, and numeric inverse kinematics with every solution branch (constraints like `d2 > 0` pick the one you want).
+- 26 calculators. Each has a **Load a problem** menu with the numbers from a real weekly exercise or exam question; change any value to solve your own variant.
+- **Exam & exercise finder** with 89 problems (weekly exercises 2–8, vision questions, exams 2016–2020, Winter 2025, May 2025), each linking to its prefilled calculator and marked with how it was verified.
 - Search box (press `/`).
 
 ## Rebuild after editing
