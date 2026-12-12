@@ -777,7 +777,6 @@ add({
   presets: [
     { id: 'vq41', name: 'Vision exam Q4.1: corners of a cube', vals: { lam: '8', ax: '79.2', ay: '120.5', or: '250', oc: '250', pts: '-0.1 -0.1 1\n0.2 -0.1 1\n0.2 0.2 1\n-0.1 0.2 1\n-0.1 -0.1 2\n0.2 -0.1 2\n0.2 0.2 2\n-0.1 0.2 2', T: '', unit: '1' }, expect: 'option 2: P̂1 = [313; 346], P̂2 = [123; 346], P̂3 = [123; 57], P̂4 = [313; 57], P̂5 = [282; 298], P̂6 = [187; 298], P̂7 = [187; 154], P̂8 = [282; 154]' },
     { id: 'e19p4', name: 'Exam 2019 P4.2–4.3: object at (0.1, 0.1, 0.1) in base, camera pose T_C^B', vals: { lam: '1', ax: '500', ay: '500', or: '320', oc: '240', pts: '0.1 0.1 0.1', T: '1 0 0 0.3\n0 -1 0 0.1\n0 0 -1 0.9\n0 0 0 1', unit: '1' }, expect: 'P_C = (−0.2, 0, 0.8); pixel (445, 240) or (195, 240) — the solution lists both conventions' },
-    { id: 'w25q44', name: 'Exam Winter 2025 Q4 keyboard: camera pose T_bc (enter key centres from the figure)', vals: { lam: '8', ax: '79.2', ay: '120.5', or: '250', oc: '160', pts: '0 0.3 0', T: '1 0 0 0\n0 -1 0 0.3\n0 0 -1 0.5\n0 0 0 1', unit: '1' }, note: 'The keyboard figure is not in the files, so the key positions cannot be preset. Enter each key centre in the base frame (m) and change T for Q4.4.' }
   ],
   run(v, o) {
     const cam = camOf(v); const k = v.n('unit', 1);
@@ -842,7 +841,7 @@ add({
   }
 });
 add({
-  id: 'drone', topic: 'vis', title: 'Drone/top-down camera problem: car speed → altitude and position of the take-off point',
+  id: 'drone', topic: 'vis', fig: 'drone', title: 'Drone/top-down camera problem: car speed → altitude and position of the take-off point',
   desc: 'Follows the course exercise: distance on CCD → real distance from speed × time → scale Δs/Δ<sub>mm</sub> → altitude Z = λ·scale and the base offset P<sub>CH</sub> = ((p<sub>b</sub> − o)/α)·scale.',
   inputs: camInputs.concat([
     { id: 'p1', label: 'Car pixel picture 1 (r c)', type: 'text', def: '476 380' }, { id: 'p2', label: 'Car pixel picture 2 (r c)', type: 'text', def: '147 117' },
@@ -850,7 +849,7 @@ add({
     { id: 'v', label: 'Car speed (km/h)', type: 'num', def: '43' }, { id: 'dt', label: 'Δt = t₂ − t₁ (s)', type: 'num', def: '18 - 15' }
   ]),
   presets: [
-    { id: 'm25q4', name: 'Re-exam May 2025 Q4.1–4.5 = Vision exercise 1', vals: { lam: '8', ax: '79.2', ay: '120.5', or: '250', oc: '250', p1: '476 380', p2: '147 117', pb: '450 50', v: '43', dt: '18-15' }, expect: '421 pix, 4.6925 mm, 35.83 m, Z = 61.09 m, P_HC = [19.28, −12.67, 61.09] (option B, as in the exercise solution)', note: 'Vision exercise 1 states α_x = 79.3, but its printed numbers (4.6925 mm, 61.09 m) come from α_x = 79.2.' },
+    { id: 'm25q4', name: 'Re-exam May 2025 Q4.1–4.5 = Vision exercise 1', vals: { lam: '8', ax: '79.2', ay: '120.5', or: '250', oc: '250', p1: '476 380', p2: '147 117', pb: '450 50', v: '43', dt: '18-15' }, expect: '421 pix (B), 4.6925 mm (B), 35.83 m (D), Z = 61.09 m (C), P_HC: exercise solution prints [19.28, −12.67, 61.09] (B); the figure geometry gives [19.28, 12.67, 61.09] (C)', note: 'Vision exercise 1 states α_x = 79.3, but its printed numbers (4.6925 mm, 61.09 m) come from α_x = 79.2.' },
   ],
   run(v, o) {
     const cam = camOf(v); const [r1, c1] = RB.vec(v.raw('p1')), [r2, c2] = RB.vec(v.raw('p2')), [rb, cb] = RB.vec(v.raw('pb'));
@@ -860,7 +859,9 @@ add({
     const scale = ds / dmm; const Z = cam.lambda * scale;
     const Px = (rb - cam.or) / cam.ax * scale, Py = (cb - cam.oc) / cam.ay * scale;
     o.steps(['Pixels: √(' + f(dr) + '² + ' + f(dc) + '²) = <b>' + f(dpx, 2) + ' pix</b>', 'Image plane: √((' + f(dr) + '/' + f(cam.ax) + ')² + (' + f(dc) + '/' + f(cam.ay) + ')²) = <b>' + f(dmm, 4) + ' mm</b>', 'Real distance: ' + f(v.n('v')) + ' km/h = ' + f(v.n('v') / 3.6, 4) + ' m/s × ' + f(v.n('dt')) + ' s = <b>' + f(ds, 4) + ' m</b>', 'Scale Δs/Δ<sub>mm</sub> = ' + f(scale, 4) + ' m per mm (same in x and y)', 'Altitude Z = λ·scale = <b>' + f(Z, 4) + ' m</b>', 'Take-off point: x = (r<sub>b</sub> − o<sub>r</sub>)/α<sub>x</sub>·scale = ' + f(Px, 4) + ' m, y = (c<sub>b</sub> − o<sub>c</sub>)/α<sub>y</sub>·scale = ' + f(Py, 4) + ' m']);
-    o.answer('P<sub>CH</sub> = [' + f(Px, 2) + ', ' + f(Py, 2) + ', ' + f(Z, 2) + '] m (sign convention of the course solution)');
+    o.answer('Course solution (plugs in (p<sub>b</sub> − o) directly): P = [' + f(Px, 2) + ', ' + f(Py, 2) + ', ' + f(Z, 2) + '] m');
+    o.answer('Reading the figure (r points left, c up; x<sub>b</sub> right, y<sub>b</sub> up, z<sub>b</sub> up): camera seen from H = [' + f(Px, 2) + ', ' + f(-Py, 2) + ', ' + f(Z, 2) + '] m');
+    o.note('The two differ only in the sign of y. H sits at c = ' + f(cb) + (cb < cam.oc ? ' (below' : ' (above') + ' the principal point) and y<sub>b</sub> points up, so the camera is ' + (cb < cam.oc ? 'above' : 'below') + ' H in y<sub>b</sub>: geometric y = ' + f(-Py, 2) + ' m. The exercise solution PDF prints ' + f(Py, 2) + ' m. In the re-exam these are options C and B; no answer key was found.');
   }
 });
 add({
@@ -914,6 +915,96 @@ add({
         o.steps(['Object in camera frame: ' + UI.vecHTML(pc.slice(0, 3)), 'In task frame: (T<sub>task</sub><sup>C</sup>)⁻¹ p = ' + UI.vecHTML(pt.slice(0, 3)), 'In base frame: T<sub>task</sub><sup>B</sup> p = <b>' + UI.vecHTML(pb.slice(0, 3)) + '</b>']);
       }
     }
+  }
+});
+
+add({
+  id: 'keyboard', topic: 'vis', fig: 'keyboard', title: 'Grid on a table under a downward camera (keyboard, chessboard, tiles)',
+  desc: 'A flat grid of square cells lies on the table (Z = 0 in the base frame). The camera looks straight down with pose T<sub>c</sub><sup>b</sup>, so every cell has depth z = camera height. Give where the grid\'s top-left corner P1 sits in the camera frame (read it off the figure: how many cells left of / above the camera axes), the cell size and the layout. You get the corners on the image plane (mm), the pixel of every key of a word, its base-frame position and, after the robot moves (T2), the new pixels.',
+  inputs: camInputs.concat([
+    { id: 'T', label: 'Camera pose T_c^b (4×4)', type: 'area', rows: 4, def: '1 0 0 0\n0 -1 0 0.3\n0 0 -1 0.5\n0 0 0 1' },
+    { id: 'grid', label: 'Grid layout: one row per line, cells separated by spaces (top row first)', type: 'area', rows: 3, def: 'C D E A F\nH I L Q P\nK X Z S O' },
+    { id: 'cell', label: 'Cell size (m)', type: 'num', def: '0.01' },
+    { id: 'p1', label: 'Top-left corner P1 in camera frame: x y (m)', type: 'text', def: '-0.03 -0.03' },
+    { id: 'conv', label: 'Pixel convention', type: 'select', opts: [['course', 'course: r = o_r − α_x u, c = o_c − α_y v'], ['plus', 'OpenCV: r = o_r + α_x u, c = o_c + α_y v']], def: 'course' },
+    { id: 'word', label: 'Word / keys to locate (pose 1)', type: 'text', def: 'CIAO' },
+    { id: 'T2', label: 'Optional new camera pose T2 (4×4)', type: 'area', rows: 4, def: '1 0 0 -0.03\n0 -1 0 0.33\n0 0 -1 0.5\n0 0 0 1' },
+    { id: 'word2', label: 'Keys to locate after moving to T2', type: 'text', def: 'XQ' }
+  ]),
+  presets: [
+    { id: 'w25q4', name: 'Exam Winter 2025 Q4.1–4.4: type “CIAO”, then find X and Q', vals: { lam: '8', ax: '79.2', ay: '120.5', or: '250', oc: '160', T: '1 0 0 0\n0 -1 0 0.3\n0 0 -1 0.5\n0 0 0 1', grid: 'C D E A F\nH I L Q P\nK X Z S O', cell: '0.01', p1: '-0.03 -0.03', conv: 'course', word: 'CIAO', T2: '1 0 0 -0.03\n0 -1 0 0.33\n0 0 -1 0.5\n0 0 0 1', word2: 'XQ' }, expect: 'Q4.1 A: Pc = [−0.48 −0.48 0.32 0.32; −0.48 0 0 −0.48] mm · Q4.2 C: C (282, 208), I (269, 189), A (244, 208), O (231, 170) · Q4.3 D: C (−25, 325, 0), I (−15, 315, 0), A (5, 325, 0), O (15, 305, 0) mm · Q4.4 C: X (231, 112), Q (206, 131)', note: 'From the figure: the camera y-axis starts on the bottom edge of the keyboard, 3 keys from its left edge, so P1 = (−3 cm, −3 cm) in the camera frame.' }
+  ],
+  run(v, o) {
+    const cam = camOf(v), T = RB.mat(v.raw('T')), Ti = RB.Hinv(T), conv = v.raw('conv');
+    const rows = v.raw('grid').split('\n').map(l => l.trim()).filter(l => l).map(l => l.split(/\s+/));
+    const s = v.n('cell'); const [x1, y1] = RB.vec(v.raw('p1'));
+    const z = T[2][3] - 0; // table at Z = 0, camera looking down
+    const nr = rows.length, nc = Math.max(...rows.map(r => r.length));
+    if (!(Math.abs(T[2][2] + 1) < 1e-6)) o.warn('T does not look like a straight-down camera (R₃₃ ≠ −1); the depth is taken as z = t<sub>z</sub> anyway.');
+    const px = p => RB.project(p, cam, conv);
+    const corners = [[x1, y1], [x1, y1 + nr * s], [x1 + nc * s, y1 + nr * s], [x1 + nc * s, y1]];
+    o.p('Depth of the table: z = t<sub>z</sub> = ' + f(z) + ' m. Image plane: u = λx/z, v = λy/z (λ = ' + f(cam.lambda) + ' mm, so 1 m in x moves ' + f(cam.lambda / z, 4) + ' mm).');
+    o.h('<table class="grid"><tr><th>corner</th><th>camera x, y (m)</th><th>image plane u, v (mm)</th><th>pixel (r, c)</th></tr>' + corners.map((p, i) => { const q = px([p[0], p[1], z]); return '<tr><td>P' + (i + 1) + '</td><td>' + f(p[0], 4) + ', ' + f(p[1], 4) + '</td><td><b>' + f(q.u, 4) + ', ' + f(q.v, 4) + '</b></td><td>' + f(q.r, 1) + ', ' + f(q.c, 1) + '</td></tr>'; }).join('') + '</table>');
+    o.answer('P<sub>c</sub> = [P1 P2 P3 P4] = [' + corners.map(p => f(cam.lambda * p[0] / z, 3)).join(' ') + '; ' + corners.map(p => f(cam.lambda * p[1] / z, 3)).join(' ') + '] mm');
+    const find = ch => { for (let i = 0; i < nr; i++) { const j = rows[i].findIndex(k => k.toUpperCase() === ch.toUpperCase()); if (j >= 0) return [i, j]; } return null; };
+    const keyTable = (word, Tin, label) => {
+      const Tinv = RB.Hinv(Tin); let html = '<table class="grid"><tr><th>key</th><th>row, col</th><th>base X, Y, Z (mm)</th><th>camera x, y, z (m)</th><th>u, v (mm)</th><th>pixel (r, c)</th></tr>'; const ans = [];
+      for (const ch of word.replace(/\s+/g, '')) {
+        const rc = find(ch); if (!rc) { html += '<tr><td>' + UI.esc(ch) + '</td><td colspan="5">not in the grid</td></tr>'; continue; }
+        const pc1 = [x1 + (rc[1] + 0.5) * s, y1 + (rc[0] + 0.5) * s, z, 1];
+        const pb = RB.mul(T, pc1); const pc = RB.mul(Tinv, pb); const q = px(pc.slice(0, 3));
+        html += '<tr><td><b>' + UI.esc(ch) + '</b></td><td>' + (rc[0] + 1) + ', ' + (rc[1] + 1) + '</td><td>' + pb.slice(0, 3).map(t => f(t * 1000, 3)).join(', ') + '</td><td>' + pc.slice(0, 3).map(t => f(t, 4)).join(', ') + '</td><td>' + f(q.u, 4) + ', ' + f(q.v, 4) + '</td><td><b>' + Math.round(q.r) + ', ' + Math.round(q.c) + '</b> <span class="mute">(' + f(q.r, 2) + ', ' + f(q.c, 2) + ')</span></td></tr>';
+        ans.push(UI.esc(ch) + ' = (' + Math.round(q.r) + ', ' + Math.round(q.c) + ')');
+      }
+      o.title(label); o.h(html + '</table>'); if (ans.length) o.answer('Pixels: ' + ans.join(', '));
+    };
+    if (v.raw('word').trim()) keyTable(v.raw('word'), T, 'Keys with the first pose (base = T·P<sub>c</sub>)');
+    if (v.raw('T2').trim() && v.raw('word2').trim()) { const T2 = RB.mat(v.raw('T2')); keyTable(v.raw('word2'), T2, 'Keys after moving to T2: P<sub>c2</sub> = (T2)⁻¹ P<sub>b</sub>'); }
+    o.note('Key centre = P1 + ((col − ½)·s, (row − ½)·s) in the camera frame of the first pose. Pixel signs: check the r and c arrows in the figure. If r points opposite to x (and c opposite to y), the course convention (minus) applies.');
+  }
+});
+add({
+  id: 'couch', topic: 'vis', fig: 'couch', title: 'Box against a wall + door: depth from a known width, then length, height, width',
+  desc: 'Course exercise 2 (couch and door). A door of known width in the wall plane fixes the wall depth z<sub>w</sub> = λ·W/Δ<sub>mm</sub>. Edges in the wall plane then scale with z<sub>w</sub>/λ. A vertical edge of the front face has the same real height, which gives the front depth z<sub>f</sub> = λ·H/Δ<sub>mm</sub>, and width = z<sub>w</sub> − z<sub>f</sub>. Pixels are (r c); r goes with α<sub>x</sub>, c with α<sub>y</sub>.',
+  inputs: camInputs.concat([
+    { id: 'W', label: 'Known door width (m)', type: 'num', def: '0.8' },
+    { id: 'd1', label: 'Door edge pixel A (P8)', type: 'text', def: '210 117' }, { id: 'd2', label: 'Door edge pixel B (P9)', type: 'text', def: '147 117' },
+    { id: 'l1', label: 'Back (wall) length edge: P5', type: 'text', def: '448 226' }, { id: 'l2', label: 'Back length edge: P6', type: 'text', def: '290 226' },
+    { id: 'h1', label: 'Back vertical edge: P6', type: 'text', def: '290 226' }, { id: 'h2', label: 'Back vertical edge: P7', type: 'text', def: '290 117' },
+    { id: 'f1', label: 'Front vertical edge: P2', type: 'text', def: '295 222' }, { id: 'f2', label: 'Front vertical edge: P3', type: 'text', def: '295 99' }
+  ]),
+  presets: [{ id: 'couch', name: 'Vision exercise 2: couch and door (α_x = 79.2)', vals: {}, expect: 'Length ≈ 2.0 m, height ≈ 0.9 m, width ≈ 0.9 m (wall at 8.046 m, front at 7.13 m) → the couch can NOT pass the 0.8 m door', note: 'The exercise sheet prints α_x = 79.3; its numbers (63 pix = 0.7955 mm) come from 79.2. Either value gives the same rounded answers.' }],
+  run(v, o) {
+    const cam = camOf(v), W = v.n('W');
+    const mm = (a, b) => { const [r1, c1] = RB.vec(v.raw(a)), [r2, c2] = RB.vec(v.raw(b)); const dr = Math.abs(r2 - r1), dc = Math.abs(c2 - c1); return { dr, dc, mm: Math.hypot(dr / cam.ax, dc / cam.ay) }; };
+    const D = mm('d1', 'd2'), L = mm('l1', 'l2'), Hb = mm('h1', 'h2'), F = mm('f1', 'f2');
+    const zw = cam.lambda * W / D.mm, len = L.mm * zw / cam.lambda, hgt = Hb.mm * zw / cam.lambda, zf = cam.lambda * hgt / F.mm, wid = zw - zf;
+    const pix = d => (d.dr ? f(d.dr) + ' pix in r' : '') + (d.dr && d.dc ? ' and ' : '') + (d.dc ? f(d.dc) + ' pix in c' : '');
+    o.steps([
+      'Door: ' + pix(D) + ' → ' + f(D.mm, 5) + ' mm. Wall depth z<sub>w</sub> = λ·W/Δ = ' + f(cam.lambda) + '·' + f(W) + '/' + f(D.mm, 5) + ' = <b>' + f(zw, 4) + ' m</b>',
+      'Length (back edge, in the wall plane): ' + pix(L) + ' → ' + f(L.mm, 5) + ' mm → L = Δ·z<sub>w</sub>/λ = <b>' + f(len, 4) + ' m</b>',
+      'Height (back vertical edge): ' + pix(Hb) + ' → ' + f(Hb.mm, 5) + ' mm → H = <b>' + f(hgt, 4) + ' m</b>',
+      'Front vertical edge has the same real height H: ' + pix(F) + ' → ' + f(F.mm, 5) + ' mm → z<sub>f</sub> = λ·H/Δ = ' + f(zf, 4) + ' m',
+      'Width = z<sub>w</sub> − z<sub>f</sub> = <b>' + f(wid, 4) + ' m</b>']);
+    const mn = Math.min(len, hgt, wid);
+    o.answer('L ≈ ' + f(len, 3) + ' m, H ≈ ' + f(hgt, 3) + ' m, W ≈ ' + f(wid, 3) + ' m. Smallest dimension ' + f(mn, 3) + ' m ' + (mn > W ? '> door ' + f(W) + ' m → it can NOT pass the door.' : '≤ door ' + f(W) + ' m → it can pass (turned so that dimension crosses the door).'));
+  }
+});
+add({
+  id: 'heights', topic: 'vis', fig: 'people', title: 'Compare two objects (people) at different depths',
+  desc: 'Height = Δc/α<sub>y</sub> · z/λ (vertical edges run along c). Without the depths the image cannot tell which one is taller.',
+  inputs: camInputs.concat([
+    { id: 'a1', label: 'Object 1 top pixel (r c)', type: 'text', def: '263 485' }, { id: 'a2', label: 'Object 1 bottom pixel (r c)', type: 'text', def: '263 154' }, { id: 'z1', label: 'Object 1 depth z₁ (m), empty if unknown', type: 'num', def: '5' },
+    { id: 'b1', label: 'Object 2 top pixel (r c)', type: 'text', def: '234 401' }, { id: 'b2', label: 'Object 2 bottom pixel (r c)', type: 'text', def: '234 190' }, { id: 'z2', label: 'Object 2 depth z₂ (m), empty if unknown', type: 'num', def: '8' }
+  ]),
+  presets: [{ id: 'people', name: 'Vision exercise 3: two people at 5 m and 8 m', vals: {}, expect: 'Without depth: cannot be computed. With z: P1 = 1.72 m, P2 = 1.75 m → person 2 is taller' }],
+  run(v, o) {
+    const cam = camOf(v);
+    const one = (a, b, zk, k) => { const [r1, c1] = RB.vec(v.raw(a)), [r2, c2] = RB.vec(v.raw(b)); const mmv = Math.hypot((r2 - r1) / cam.ax, (c2 - c1) / cam.ay); const pixv = Math.hypot(r2 - r1, c2 - c1); const z = v.raw(zk).trim() ? v.n(zk) : null; return { k, pixv, mmv, z, H: z == null ? null : mmv * z / cam.lambda }; };
+    const A = one('a1', 'a2', 'z1', 1), B = one('b1', 'b2', 'z2', 2);
+    o.steps([A, B].map(X => 'Object ' + X.k + ': ' + f(X.pixv, 4) + ' pix → ' + f(X.mmv, 5) + ' mm on the CCD' + (X.H == null ? ' (no depth)' : ' → H = Δ·z/λ = ' + f(X.mmv, 5) + '·' + f(X.z) + '/' + f(cam.lambda) + ' = <b>' + f(X.H, 4) + ' m</b>')));
+    if (A.H == null || B.H == null) o.answer('Which is taller? It cannot be computed: the image only gives size/depth ratios. Object ' + (A.mmv > B.mmv ? 1 : 2) + ' only LOOKS bigger.');
+    else o.answer('Object 1 = ' + f(A.H, 3) + ' m, object 2 = ' + f(B.H, 3) + ' m → ' + (Math.abs(A.H - B.H) < 5e-3 ? 'equally tall' : 'object ' + (A.H > B.H ? 1 : 2) + ' is taller'));
   }
 });
 

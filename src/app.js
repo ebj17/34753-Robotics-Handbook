@@ -1,7 +1,7 @@
 /* App shell: routing, rendering, search */
 (function () {
 'use strict';
-const RB = window.RB, UI = window.UI, CALCS = window.CALCS, TOPICS = window.TOPICS, NOTES = window.NOTES, FINDER = window.FINDER, STATUS = window.STATUS;
+const RB = window.RB, UI = window.UI, CALCS = window.CALCS, TOPICS = window.TOPICS, NOTES = window.NOTES, FINDER = window.FINDER, STATUS = window.STATUS, GUIDE = window.GUIDE || {}, FIGS = window.FIGS || {};
 const $ = (s, el) => (el || document).querySelector(s);
 const esc = UI.esc;
 const byId = Object.fromEntries(CALCS.map(c => [c.id, c]));
@@ -12,7 +12,7 @@ const store = { get(k) { try { return JSON.parse(localStorage.getItem('rb34753:'
 function nav() {
   const cur = location.hash || '#home';
   const link = (h, label, extra) => '<a href="' + h + '" class="' + (cur === h || cur.startsWith(h + '/') ? 'on' : '') + '">' + label + (extra || '') + '</a>';
-  $('#nav').innerHTML = link('#home', 'Start here') + link('#finder', 'Exam &amp; exercise finder') +
+  $('#nav').innerHTML = link('#home', 'Start here') + link('#finder', 'Exam &amp; exercise finder') + Object.entries(GUIDE).map(([k, g]) => link('#g/' + k, g.title + ' <span class="new">solved problems</span>')).join('') +
     '<div class="navh">Topics</div>' + TOPICS.map(t => link('#t/' + t.id, '<span class="tn">' + t.n + '</span>' + t.short, '<span class="cnt">' + CALCS.filter(c => c.topic === t.id).length + '</span>')).join('');
 }
 
@@ -31,7 +31,7 @@ function cardHTML(c) {
   const vals = {}; c.inputs.forEach(i => vals[i.id] = saved[i.id] != null ? saved[i.id] : i.def);
   return '<section class="calc" id="calc-' + c.id + '" data-id="' + c.id + '">' +
     '<h3><a href="#c/' + c.id + '" class="anchor">#</a> ' + c.title + '</h3>' +
-    '<div class="desc">' + c.desc + '</div>' +
+    '<div class="desc">' + c.desc + '</div>' + (c.fig && FIGS[c.fig] ? '<details class="cfig"><summary>Show the exam figure</summary><img class="gfig" src="' + FIGS[c.fig] + '" alt="figure"></details>' : '') +
     (c.presets.length ? '<div class="presets"><span>Load a problem:</span> <select class="preset"><option value="">— choose an exercise or exam question —</option>' + c.presets.map(p => '<option value="' + p.id + '">' + esc(p.name) + '</option>').join('') + '</select> <button class="reset" title="Back to the default example">Reset</button></div>' : '') +
     '<div class="expect" hidden></div>' +
     '<div class="inputs">' + c.inputs.map(i => inputHTML(c, i, vals[i.id])).join('') + '</div>' +
@@ -98,6 +98,7 @@ function topicPage(tid, focusCalc, preset) {
   const calcs = CALCS.filter(c => c.topic === tid);
   const probs = FINDER.flatMap(g => g.items.filter(it => it[2] && byId[it[2]] && byId[it[2]].topic === tid).map(it => ({ g: g.src, it })));
   main.innerHTML = '<h1><span class="tn big">' + t.n + '</span> ' + t.title + '</h1><p class="lect">' + t.lect + '</p>' +
+    (GUIDE[tid] ? '<p class="gbanner">📘 <a href="#g/' + tid + '"><b>' + GUIDE[tid].title + '</b></a>: full theory and every problem with a worked solution.</p>' : '') +
     '<details class="notes" ' + (focusCalc ? '' : 'open') + '><summary>Theory and formulas</summary>' + (NOTES[tid] || '') + '</details>' +
     '<div class="toc">' + calcs.map(c => '<a href="#c/' + c.id + '">' + c.title.split(/[:(]/)[0] + '</a>').join('') + '</div>' +
     calcs.map(cardHTML).join('') +
@@ -137,16 +138,44 @@ function home() {
     '<p class="mute small">Works offline: everything is in this single HTML file. Inputs are remembered in this browser. Built from the course PDFs (lectures 2, 3, 4, 6, control, sensors; exercises weeks 2–8; exams 2016–2020, Winter 2025, May 2025). Values marked “matches an option” were checked against the MCQ choices because no answer key was in the files.</p>';
 }
 
+/* ---------- guide pages ---------- */
+const plain = h => h.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ');
+function guidePage(gid, item) {
+  const g = GUIDE[gid]; if (!g) return home();
+  const calcBtn = ([cid, pid, label]) => byId[cid] ? '<a class="btn" href="#c/' + cid + (pid ? '/' + pid : '') + '">' + esc(label) + ' →</a>' : '';
+  const secHTML = s => '<section class="gsec gitem" id="g-' + s.id + '" data-text="' + esc(plain(s.title + ' ' + s.kw + ' ' + s.html).toLowerCase()) + '"><h2><a class="anchor" href="#g/' + gid + '/' + s.id + '">#</a> ' + s.title + '</h2>' + s.html + '</section>';
+  const probHTML = p => '<section class="gprob gitem" id="g-' + p.id + '" data-text="' + esc(plain([p.src, p.title, p.kw, p.q, p.given, p.steps.join(' '), p.ans, p.trap || ''].join(' ')).toLowerCase()) + '">' +
+    '<div class="gsrc">' + esc(p.src) + '</div><h3><a class="anchor" href="#g/' + gid + '/' + p.id + '">#</a> ' + p.title + '</h3>' +
+    (FIGS[p.id] ? '<img class="gfig" src="' + FIGS[p.id] + '" alt="figure of the problem">' : '') + '<p><b>Problem.</b> ' + p.q + '</p>' + (p.given ? '<p class="mute"><b>Given.</b> ' + p.given + '</p>' : '') +
+    '<details class="gsol" open><summary>Worked solution</summary><ol class="steps">' + p.steps.map(x => '<li>' + x + '</li>').join('') + '</ol>' +
+    '<div class="answer"><b>Answer:</b> ' + p.ans + '</div>' + (p.trap ? '<div class="trap">' + p.trap + '</div>' : '') + '</details>' +
+    (p.calc.length ? '<div class="gcalc"><span class="mute small">Solve your own numbers:</span> ' + p.calc.map(calcBtn).join(' ') + '</div>' : '') + '</section>';
+  main.innerHTML = '<h1>📘 ' + g.title + '</h1><p class="lead">Theory from the sensors lecture and the handwritten vision notes, then every vision problem from the week 8 exercises, the vision exam questions, the notes and past exams, each with a worked solution. Type in the filter to narrow everything on this page; the search box at the top searches the whole handbook.</p>' +
+    '<div class="gtools"><input id="gfilter" placeholder="Filter this guide, e.g. stereo, couch, pixel sign, 2017…" autocomplete="off"> <label class="small"><input type="checkbox" id="ghide"> practice mode (hide solutions)</label> <span id="gcount" class="mute small"></span></div>' +
+    '<div class="toc gtoc"><b>Theory:</b> ' + g.sections.map(s => '<a href="#g/' + gid + '/' + s.id + '">' + s.title.split(/[:(]/)[0] + '</a>').join('') + '</div>' +
+    '<div class="toc gtoc"><b>Solved problems:</b> ' + g.problems.map(p => '<a href="#g/' + gid + '/' + p.id + '">' + p.title.split(/[:(]/)[0] + '</a>').join('') + '</div>' +
+    '<h2 class="gpart">Theory</h2>' + g.sections.map(secHTML).join('') + '<h2 class="gpart">Solved problems</h2>' + g.problems.map(probHTML).join('');
+  const filt = () => { const words = $('#gfilter').value.toLowerCase().trim().split(/\s+/).filter(w => w); let n = 0; main.querySelectorAll('.gitem').forEach(el => { const ok = words.every(w => el.dataset.text.includes(w)); el.hidden = !ok; if (ok) n++; }); main.querySelectorAll('.gpart').forEach(h => { let el = h.nextElementSibling, any = false; while (el && el.classList.contains('gitem')) { if (!el.hidden) any = true; el = el.nextElementSibling; } h.hidden = !any; }); $('#gcount').textContent = words.length ? n + ' match' + (n === 1 ? '' : 'es') : ''; };
+  $('#gfilter').addEventListener('input', filt);
+  $('#ghide').addEventListener('change', e => main.querySelectorAll('details.gsol').forEach(d => d.open = !e.target.checked));
+  if (item) { const el = $('#g-' + item); if (el) { el.scrollIntoView({ block: 'start' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1200); return; } }
+  window.scrollTo(0, 0);
+}
+
 /* ---------- search ---------- */
 const INDEX = [];
 TOPICS.forEach(t => INDEX.push({ kind: 'Topic', title: t.title, href: '#t/' + t.id, text: (t.title + ' ' + t.kw + ' ' + (NOTES[t.id] || '').replace(/<[^>]+>/g, ' ')).toLowerCase() }));
 CALCS.forEach(c => { INDEX.push({ kind: 'Calculator', title: c.title, href: '#c/' + c.id, text: (c.title + ' ' + c.desc.replace(/<[^>]+>/g, ' ') + ' ' + TOPICS.find(t => t.id === c.topic).kw).toLowerCase() }); c.presets.forEach(p => INDEX.push({ kind: 'Problem', title: p.name, href: '#c/' + c.id + '/' + p.id, text: (p.name + ' ' + c.title + ' ' + (p.expect || '')).toLowerCase() })); });
 FINDER.forEach(g => g.items.forEach(it => { if (!it[3]) INDEX.push({ kind: 'Problem', title: g.src + ' ' + it[0] + ': ' + it[1], href: it[2] ? '#c/' + it[2] : '#finder', text: (g.src + ' ' + it[0] + ' ' + it[1]).toLowerCase() }); }));
+Object.entries(GUIDE).forEach(([gid, g]) => {
+  g.sections.forEach(x => INDEX.push({ kind: 'Theory', title: g.title + ': ' + x.title, href: '#g/' + gid + '/' + x.id, text: plain(g.title + ' ' + x.title + ' ' + x.kw + ' ' + x.html).toLowerCase() }));
+  g.problems.forEach(p => INDEX.push({ kind: 'Solved', title: p.src + ': ' + p.title, href: '#g/' + gid + '/' + p.id, text: plain([p.src, p.title, p.kw, p.q, p.given, p.steps.join(' '), p.ans, p.trap || ''].join(' ')).toLowerCase() }));
+});
 function search(q) {
   const box = $('#results'); q = q.toLowerCase().trim();
   if (!q) { box.hidden = true; return; }
   const words = q.split(/\s+/);
-  const hits = INDEX.map(e => ({ e, s: words.every(w => e.text.includes(w)) ? words.reduce((s, w) => s + (e.title.toLowerCase().includes(w) ? 3 : 1), 0) + (e.kind === 'Problem' ? 0.5 : 0) : 0 })).filter(h => h.s > 0).sort((a, b) => b.s - a.s).slice(0, 14);
+  const hits = INDEX.map(e => ({ e, s: words.every(w => e.text.includes(w)) ? words.reduce((s, w) => s + (e.title.toLowerCase().includes(w) ? 3 : 1), 0) + (e.kind === 'Problem' || e.kind === 'Solved' ? 0.5 : 0) : 0 })).filter(h => h.s > 0).sort((a, b) => b.s - a.s).slice(0, 14);
   box.innerHTML = hits.length ? hits.map((h, i) => '<a href="' + h.e.href + '" class="' + (i === 0 ? 'sel' : '') + '"><span class="kind">' + h.e.kind + '</span>' + esc(h.e.title) + '</a>').join('') : '<div class="none">No match. Try “jacobian”, “quintic”, “2019”, “pixel”…</div>';
   box.hidden = false;
 }
@@ -168,6 +197,7 @@ function route() {
   if (parts[0] === 't') topicPage(parts[1]);
   else if (parts[0] === 'c' && byId[parts[1]]) topicPage(byId[parts[1]].topic, parts[1], parts[2]);
   else if (parts[0] === 'finder') finder();
+  else if (parts[0] === 'g') guidePage(parts[1], parts[2]);
   else home();
   nav();
 }

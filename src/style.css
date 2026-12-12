@@ -72,3 +72,23 @@ table.dht select{font:inherit;padding:3px}td.act button{padding:1px 7px;margin-r
 .dhbtns{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:4px}.dhtxt{display:flex;gap:5px;align-items:center;font-size:12px}
 table.grid tr.best td{background:#eaf6ea;font-weight:600}
 .callout{background:#eef4ff;border:1px solid #c9d8f5;border-radius:8px;padding:9px 12px;margin:0 0 12px}
+/* vision guide */
+.gbanner{background:var(--soft);border-left:4px solid var(--acc);padding:8px 12px;border-radius:5px}
+.new{font-size:10px;background:var(--acc);color:#fff;border-radius:8px;padding:1px 6px;margin-left:4px;vertical-align:middle}
+.gtools{position:sticky;top:0;z-index:5;background:var(--bg,#f7f8fa);padding:8px 0;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.gtools #gfilter{flex:1;min-width:260px;padding:8px 10px;font-size:15px;border:1px solid var(--line);border-radius:6px}
+.gtoc b{font-size:13px;margin-right:4px;align-self:center}
+.gpart{border-bottom:2px solid var(--acc);padding-bottom:4px;margin-top:28px}
+.gsec,.gprob{background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px 16px;margin:12px 0}
+.gsec h2{font-size:19px;margin:6px 0 8px}
+.gprob h3{margin:4px 0 8px}
+.gsrc{font-size:12px;color:#fff;background:#4a5568;display:inline-block;border-radius:4px;padding:1px 8px}
+.gsol summary{cursor:pointer;font-weight:600;color:var(--acc)}
+.gcalc{margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.eq{background:#f4f6f8;border-radius:5px;padding:6px 10px;font-family:Georgia,serif;font-size:15px}
+.gsheet td:last-child{font-family:Georgia,serif}
+.gitem.flash{box-shadow:0 0 0 3px #7cc4b1}
+@media print{.gtools,.gtoc,header,nav,.gcalc{display:none}.gsec,.gprob{break-inside:avoid}}
+.gfig{display:block;max-width:100%;max-height:340px;margin:6px 0 10px;border:1px solid var(--line);border-radius:6px;background:#fff}
+.cfig summary{cursor:pointer;font-size:13px;color:var(--acc)}
+.gsheet td{font-family:inherit}

@@ -248,14 +248,18 @@ const FINDER = [
     ['7.4', 'DC motor plant + PID', 'motor', 'c74', 'ok'],
     ['7.5', 'Why independent joint control works (D + diag(J_m r²))', 'twolink', 'wk6', 'concept']] },
   { src: 'Vision exercises (week 8)', items: [
-    ['Ex 1', 'Drone camera: car distance, altitude, take-off point', 'drone', 'm25q4', 'ok'],
-    ['Ex 2', 'Couch and door: depth from the door width', 'measure', 'couchL', 'ok'],
-    ['Ex 2', 'Couch height at the door depth', 'measure', 'couchH', 'ok'],
+    ['Ex 1 Q1–Q5', 'Drone camera: car distance, altitude, take-off point', 'drone', 'm25q4', 'ok'],
+    ['Ex 2', 'Couch and door: length, height, width, can it pass?', 'couch', 'couch', 'ok'],
+    ['Ex 2', 'Depth of the wall from the door width', 'measure', 'couchL', 'ok'],
+    ['Ex 3', 'Two people: which is taller, how tall', 'heights', 'people', 'ok'],
     ['Ex 3', 'Height of person 1 (z = 5 m)', 'measure', 'heights1', 'ok'],
     ['Ex 3', 'Height of person 2 (z = 8 m)', 'measure', 'heights2', 'ok']] },
   { src: 'Vision exam questions', items: [
     ['Q4.1', 'Project the 8 corners of a cube to pixels', 'proj', 'vq41', 'ok'],
     ['Q4.2', 'Depth of a plane from a known 0.3 m distance', 'measure', 'vq42', 'opt']] },
+  { src: 'Vision lecture notes', items: [
+    ['Example 1', 'Camera on the end-effector: object → camera frame → pixel (= Exam 2019 P4.2–4.3)', 'proj', 'e19p4', 'ok'],
+    ['Example 2', 'Stereo pair: depth from disparity (= Exam 2020 P4.3)', 'stereo', 'e20p43s', 'ok']] },
   { src: 'Exam Winter 2025', items: [
     ['Q1.1', 'Frame from current/global rotations and translations', 'compose', 'w25q11', 'opt'],
     ['Q1.2', 'Box in a room: H₁⁰ by observation', 'frames', null, 'fig'],
@@ -265,7 +269,9 @@ const FINDER = [
     ['Q2.3', 'Same, with the general serial-chain builder', 'chain', 'w25q23', 'opt'],
     ['Q3.1', 'Velocity of point A from a given Jacobian', 'jac', 'w25q31', 'opt'],
     ['Q3.2', 'Quintic coefficients', 'poly', 'w25q32', 'opt'],
-    ['Q4.1–4.4', 'Keyboard “CIAO”: camera pose, pixels and base coordinates', 'proj', 'w25q44', 'fig'],
+    ['Q4.1', 'Keyboard corners on the image plane (mm)', 'keyboard', 'w25q4', 'opt'],
+    ['Q4.2–4.3', 'Pixels and base coordinates of the keys C, I, A, O', 'keyboard', 'w25q4', 'opt'],
+    ['Q4.4', 'Robot moved: pixels of X and Q', 'keyboard', 'w25q4', 'opt'],
     ['Q5.1', 'Number of poles of the motor model', 'motor', 'w25q5', 'part'],
     ['Q5.2', 'P position control with load disturbance: e_ss', 'motor', 'w25q5', 'part']] },
   { src: 'Re-exam May 2025', items: [
