@@ -615,7 +615,7 @@ add({
     if (ord.num <= ord.den) {
       const st = RB.step(A, { amp: v.n('amp', 1), tEnd: v.raw('tEnd').trim() ? v.n('tEnd') : null });
       const fin = stable ? Rf.at0(A) * v.n('amp', 1) : null;
-      o.plot([{ name: 'step response', pts: st.pts.map(p => [p.t, p.y]) }].concat(fin != null ? [{ name: 'final value', pts: [[0, fin], [st.tEnd, fin]], dash: true, color: '#999' }] : []), { xlabel: 't [s]' });
+      o.plot([{ name: 'step response', pts: st.pts.map(p => [p.t, p.y]) }].concat(fin != null ? [{ name: 'final value', pts: [[0, fin], [st.tEnd, fin]], dash: true, color: '#8796ad' }] : []), { xlabel: 't [s]' });
       if (stable) { const si = RB.stepInfo(st.pts, fin); o.kv([['final value', f(fin, 5)], ['overshoot', f(si.overshoot, 3) + ' %'], ['rise time 10–90 %', f(si.rise, 4)], ['settling time 2 %', f(si.settling, 4)]]); }
     } else o.warn('Improper transfer function (more zeros than poles): no step response.');
   }
@@ -684,7 +684,7 @@ add({
     if (stable && Rf.order(Tr).num <= Rf.order(Tr).den) {
       const s1 = RB.step(Tr, { amp: r }), tEnd = s1.tEnd; const s2 = RB.step(Td, { amp: -d, tEnd });
       const n = Math.min(s1.pts.length, s2.pts.length);
-      o.plot([{ name: 'q(t) total', pts: s1.pts.slice(0, n).map((p, i) => [p.t, p.y + (s2.pts[i] ? s2.pts[i].y : 0)]) }, { name: 'q* = ' + f(r), pts: [[0, r], [tEnd, r]], dash: true, color: '#999' }], { xlabel: 't [s]' });
+      o.plot([{ name: 'q(t) total', pts: s1.pts.slice(0, n).map((p, i) => [p.t, p.y + (s2.pts[i] ? s2.pts[i].y : 0)]) }, { name: 'q* = ' + f(r), pts: [[0, r], [tEnd, r]], dash: true, color: '#8796ad' }], { xlabel: 't [s]' });
     }
   }
 });
@@ -744,7 +744,7 @@ add({
     o.answer('e<sub>ss</sub> = ' + f(e, 6) + ' rad (motor side)' + (Math.abs(r - 1) > 1e-9 ? '; on the load side e/r = ' + f(e / r, 6) + ' rad' : ''));
     if (stable) {
       const s1 = RB.step(Tr, { amp: ref }); const s2 = RB.step(Td, { amp: tl, tEnd: s1.tEnd }); const n = Math.min(s1.pts.length, s2.pts.length);
-      o.plot([{ name: 'θ_m(t)', pts: s1.pts.slice(0, n).map((p, i) => [p.t, p.y + s2.pts[i].y]) }, { name: 'θ*', pts: [[0, ref], [s1.tEnd, ref]], dash: true, color: '#999' }], { xlabel: 't [s]' });
+      o.plot([{ name: 'θ_m(t)', pts: s1.pts.slice(0, n).map((p, i) => [p.t, p.y + s2.pts[i].y]) }, { name: 'θ*', pts: [[0, ref], [s1.tEnd, ref]], dash: true, color: '#8796ad' }], { xlabel: 't [s]' });
     }
   }
 });
@@ -804,7 +804,7 @@ add({
     const tEnd = v.raw('tEnd').trim() ? v.n('tEnd') : Math.min(8 / slow, 200);
     const umax = v.raw('umax').trim() ? v.n('umax') : 0;
     const lin = simJoint({ J, B, Kp, Kd, Ki, thd, D, umax: 0, tEnd });
-    const ser = [{ name: 'θ(t) linear', pts: lin.pts }, { name: 'θᵈ', pts: [[0, thd], [tEnd, thd]], dash: true, color: '#999' }];
+    const ser = [{ name: 'θ(t) linear', pts: lin.pts }, { name: 'θᵈ', pts: [[0, thd], [tEnd, thd]], dash: true, color: '#8796ad' }];
     if (umax > 0) { const s = simJoint({ J, B, Kp, Kd, Ki, thd, D, umax, tEnd }); ser.splice(1, 0, { name: 'θ(t) with |u| ≤ ' + f(umax), pts: s.pts }); o.note('Peak controller output without saturation: ' + f(Math.max(...lin.us.map(p => Math.abs(p[1]))), 4) + ' (limit ' + f(umax) + '). Saturation clips the input, so the rise is much slower; the final value is unchanged while the limit can hold D.'); }
     o.plot(ser, { xlabel: 't [s]' });
     o.note('Derivative acts on −θ̇ (no derivative kick from the step); the step response is the same as the transfer-function model otherwise.');
@@ -839,7 +839,7 @@ add({
       const k1 = fx(t, x), k2 = fx(t + dt / 2, [x[0] + dt / 2 * k1[0], x[1] + dt / 2 * k1[1]]), k3 = fx(t + dt / 2, [x[0] + dt / 2 * k2[0], x[1] + dt / 2 * k2[1]]), k4 = fx(t + dt, [x[0] + dt * k3[0], x[1] + dt * k3[1]]);
       x = [x[0] + dt / 6 * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]), x[1] + dt / 6 * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1])]; }
     o.answer('max |e| over the second half of the run = ' + f(emax, 6) + ' rad' + (emax < 1e-4 ? ' (perfect tracking)' : ''));
-    o.plot([{ name: 'θ(t)', pts: P1 }, { name: 'θ_d(t)', pts: P2, dash: true, color: '#999' }], { xlabel: 't [s]' });
+    o.plot([{ name: 'θ(t)', pts: P1 }, { name: 'θ_d(t)', pts: P2, dash: true, color: '#8796ad' }], { xlabel: 't [s]' });
     o.plot([{ name: 'tracking error e = θ_d − θ', pts: E }], { xlabel: 't [s]' });
   }
 });

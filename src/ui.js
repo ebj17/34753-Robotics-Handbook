@@ -38,7 +38,7 @@ UI.tfHTML = function (A, name) {
 };
 
 /* ---------- plotting ---------- */
-const COLORS = ['#0b6b57', '#c0392b', '#2c6fbb', '#b7791f', '#7b3fa0', '#2f855a', '#555'];
+const COLORS = ['#3ea6ff', '#ff6b6b', '#ffd166', '#06d6a0', '#c792ea', '#f78c6c', '#aab4c8'];
 UI.drawPlot = function (cv, series, opts) {
   const ctx = cv.getContext('2d'); const dpr = window.devicePixelRatio || 1;
   const W = cv.clientWidth || 640, H = cv.clientHeight || 260;
@@ -53,11 +53,11 @@ UI.drawPlot = function (cv, series, opts) {
   const pad = (y1 - y0) * 0.06; y0 -= pad; y1 += pad;
   const L = 58, R = 12, T = 22, B = 34;
   const X = x => L + (x - x0) / (x1 - x0) * (W - L - R), Y = y => T + (1 - (y - y0) / (y1 - y0)) * (H - T - B);
-  ctx.font = '11px system-ui, sans-serif'; ctx.strokeStyle = '#d3d9d5'; ctx.fillStyle = '#5d6964'; ctx.lineWidth = 1;
+  ctx.font = '11px system-ui, sans-serif'; ctx.strokeStyle = '#22344f'; ctx.fillStyle = '#93a5bf'; ctx.lineWidth = 1;
   const ticks = (a, b, n) => { const step = Math.pow(10, Math.floor(Math.log10((b - a) / n))); const m = [1, 2, 5, 10].find(k => (b - a) / (k * step) <= n) * step; const out = []; for (let v = Math.ceil(a / m) * m; v <= b + 1e-9 * m; v += m) out.push(+v.toPrecision(12)); return out; };
   ticks(x0, x1, 8).forEach(v => { ctx.beginPath(); ctx.moveTo(X(v), T); ctx.lineTo(X(v), H - B); ctx.stroke(); ctx.textAlign = 'center'; ctx.fillText(f(v, 3), X(v), H - B + 14); });
   ticks(y0, y1, 6).forEach(v => { ctx.beginPath(); ctx.moveTo(L, Y(v)); ctx.lineTo(W - R, Y(v)); ctx.stroke(); ctx.textAlign = 'right'; ctx.fillText(f(v, 3), L - 5, Y(v) + 4); });
-  ctx.strokeStyle = '#8b9791'; ctx.beginPath(); ctx.moveTo(L, Y(0)); ctx.lineTo(W - R, Y(0)); ctx.stroke();
+  ctx.strokeStyle = '#5b6f8f'; ctx.beginPath(); ctx.moveTo(L, Y(0)); ctx.lineTo(W - R, Y(0)); ctx.stroke();
   if (opts.xlabel) { ctx.textAlign = 'center'; ctx.fillText(opts.xlabel, (L + W - R) / 2, H - 4); }
   let lx = L + 6;
   series.forEach((s, i) => {
@@ -65,7 +65,7 @@ UI.drawPlot = function (cv, series, opts) {
     ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.setLineDash(s.dash ? [5, 4] : []); ctx.beginPath();
     let first = true; for (const p of s.pts) { if (!isFinite(p[1])) { first = true; continue; } const px = X(p[0]), py = Y(Math.max(y0 - 10 * (y1 - y0), Math.min(y1 + 10 * (y1 - y0), p[1]))); if (first) { ctx.moveTo(px, py); first = false; } else ctx.lineTo(px, py); }
     ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = col; ctx.fillRect(lx, 7, 14, 3); ctx.fillStyle = '#1c2522'; ctx.textAlign = 'left'; ctx.fillText(s.name || '', lx + 18, 12); lx += 26 + ctx.measureText(s.name || '').width + 10;
+    ctx.fillStyle = col; ctx.fillRect(lx, 7, 14, 3); ctx.fillStyle = '#e2eaf6'; ctx.textAlign = 'left'; ctx.fillText(s.name || '', lx + 18, 12); lx += 26 + ctx.measureText(s.name || '').width + 10;
   });
 };
 
