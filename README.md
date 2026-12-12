@@ -12,6 +12,7 @@ Open **`index.html`** in any browser. It is one self-contained file and works of
 - **Visual solutions** (every calculator): matrices are drawn with brackets, row/column labels and colour (rotation block, origin column, filled-in unknowns); products are shown factor by factor in multiplication order (A₁·A₂·…= T, J·q̇ = ξ, M·c = b). Interactive 3D views (drag to rotate, top/front/side buttons) show frames step by step, the robot arm with joint sliders and every IK solution, cameras with their field of view and rays. 2D figures show planar arms with their angles, similar triangles, stereo geometry and the image plane with the r/c sign convention. Control calculators draw the block diagram with your numbers, the pole map and annotated responses; trajectories have a time slider that reads q, q̇, q̈ at any instant.
 - **Visual inputs**: matrices are edited in a grid (+/− row/column, identity), rotation sequences as a list of steps with world/current toggles and reordering, frame tables and trajectory segments as editable rows. Every editor has an “edit as text” switch.
 - Search box (press `/`) covers topics, calculators, presets and every theory chapter and solved problem of both guides.
+- **Extra practice** (`#g/extra`): NUS ME4245 quizzes (2007, 2017, 2021, 2024), the NUS dynamics examples and exercise sheets and the Fu–Lee–Gonzalez Lagrange example, limited to 34753 topics (no end-effector statics, no Newton–Euler). 7 theory notes, 22 solved problems, each with its figure, a worked solution, a live visual and a preloaded calculator. New calculators: block / rigid-body motions about arbitrary lines, angles of any 3-rotation sequence, DH chain with base/tool frames and a clickable task-singularity map, Euler–Lagrange dynamics of any 1–3 joint arm from its bodies, computed-torque trajectory design, rigid-body kinetic energy.
 
 ## Rebuild after editing
 
@@ -20,7 +21,7 @@ python3 build.py          # writes index.html from src/
 node runall.js [filter]   # prints every preset's result for checking against the solutions
 ```
 
-`src/engine.js` holds the maths, `src/viz.js` the drawing (3D scene, 2D figures, block diagrams, pole maps, image views, time scrubber), `src/calcs.js` the calculators and presets, `src/content.js` the notes and the finder list, `src/guide.js` the vision guide, `src/guide_ctrl.js` the control guide, `src/figs.js` the embedded figures (regenerate with `python3 src/figs/make_figs.py`), `src/app.js` the page logic.
+`src/engine.js` holds the maths, `src/viz.js` the drawing (3D scene, 2D figures, block diagrams, pole maps, image views, time scrubber), `src/calcs.js` the calculators and presets, `src/content.js` the notes and the finder list, `src/guide.js` the vision guide, `src/guide_ctrl.js` the control guide, `src/extra.js` the extra-practice page and its calculators (figures in `src/figsx`, regenerate `src/figs_extra.js` with `python3 src/figsx/make_figs.py`), `src/figs.js` the embedded figures (regenerate with `python3 src/figs/make_figs.py`), `src/app.js` the page logic.
 
 ## Known gaps
 
