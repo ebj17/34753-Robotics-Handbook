@@ -7,7 +7,9 @@ Open **`index.html`** in any browser. It is one self-contained file and works of
 - 29 calculators. Each has a **Load a problem** menu with the numbers from a real weekly exercise or exam question; change any value to solve your own variant.
 - **Exam & exercise finder** with 94 problems (weekly exercises 2–8, vision questions and lecture notes, exams 2016–2020, Winter 2025, May 2025), each linking to its prefilled calculator and marked with how it was verified.
 - **Vision guide** (`#g/vis`): theory chapters (pinhole model, pixel sign convention, forward/backward projection, measuring with one camera, stereo, task frames, image processing, visual servoing, sensors) and every vision problem from the week 8 exercises, the vision exam, the lecture notes and past exams, each with its figure, a worked solution, the MCQ answer and links to prefilled calculators. Has its own filter and a practice mode that hides the solutions.
-- Search box (press `/`) covers topics, calculators, presets and every theory chapter and solved problem of the guide.
+- **Control guide** (`#g/ctrl`): formula sheet and 14 theory chapters (Laplace, transfer functions, block algebra, P/PI/PD/PID, steady-state error, DC motor and gears, independent joint control, Routh–Hurwitz, saturation and feedforward, inverse dynamics / computed torque and robust control from the handwritten notes, why IJC works) and 22 solved problems: every week 7 control exercise (A1–E2, 7.4, 7.5), the lecture examples, the inverse-dynamics example from the handwritten notes and the control questions of the exams 2016, 2017, 2019, 2020, Winter 2025 and May 2025.
+- New control calculators: PD/PID joint designer with saturation simulation, inverse dynamics (computed torque) simulation, Routh–Hurwitz table with stable gain range, and gear ratio vs coupling for a 2-link arm.
+- Search box (press `/`) covers topics, calculators, presets and every theory chapter and solved problem of both guides.
 
 ## Rebuild after editing
 
@@ -16,7 +18,7 @@ python3 build.py          # writes index.html from src/
 node runall.js [filter]   # prints every preset's result for checking against the solutions
 ```
 
-`src/engine.js` holds the maths, `src/calcs.js` the calculators and presets, `src/content.js` the notes and the finder list, `src/guide.js` the vision guide, `src/figs.js` the embedded figures (regenerate with `python3 src/figs/make_figs.py`), `src/app.js` the page logic.
+`src/engine.js` holds the maths, `src/calcs.js` the calculators and presets, `src/content.js` the notes and the finder list, `src/guide.js` the vision guide, `src/guide_ctrl.js` the control guide, `src/figs.js` the embedded figures (regenerate with `python3 src/figs/make_figs.py`), `src/app.js` the page logic.
 
 ## Known gaps
 

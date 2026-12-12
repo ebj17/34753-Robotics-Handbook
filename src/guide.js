@@ -245,5 +245,6 @@ P.push({ id: 'concepts', src: 'Sensors lecture · theory questions', title: 'Sho
   ans: 'See the theory chapters for details.',
   calc: [] });
 
-G.GUIDE = { vis: { title: 'Vision guide', sections: S, problems: P } };
+G.GUIDE = G.GUIDE || {};
+G.GUIDE.vis = { title: 'Vision guide', sections: S, problems: P, lead: 'Theory from the sensors lecture and the handwritten vision notes, then every vision problem from the week 8 exercises, the vision exam questions, the notes and past exams, each with a worked solution. Type in the filter to narrow everything on this page; the search box at the top searches the whole handbook.', ph: 'Filter this guide, e.g. stereo, couch, pixel sign, 2017…' };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

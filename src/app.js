@@ -146,12 +146,12 @@ function guidePage(gid, item) {
   const secHTML = s => '<section class="gsec gitem" id="g-' + s.id + '" data-text="' + esc(plain(s.title + ' ' + s.kw + ' ' + s.html).toLowerCase()) + '"><h2><a class="anchor" href="#g/' + gid + '/' + s.id + '">#</a> ' + s.title + '</h2>' + s.html + '</section>';
   const probHTML = p => '<section class="gprob gitem" id="g-' + p.id + '" data-text="' + esc(plain([p.src, p.title, p.kw, p.q, p.given, p.steps.join(' '), p.ans, p.trap || ''].join(' ')).toLowerCase()) + '">' +
     '<div class="gsrc">' + esc(p.src) + '</div><h3><a class="anchor" href="#g/' + gid + '/' + p.id + '">#</a> ' + p.title + '</h3>' +
-    (FIGS[p.id] ? '<img class="gfig" src="' + FIGS[p.id] + '" alt="figure of the problem">' : '') + '<p><b>Problem.</b> ' + p.q + '</p>' + (p.given ? '<p class="mute"><b>Given.</b> ' + p.given + '</p>' : '') +
+    (p.figs || [p.id]).filter(k => FIGS[k]).map(k => '<img class="gfig" src="' + FIGS[k] + '" alt="figure of the problem">').join('') + '<p><b>Problem.</b> ' + p.q + '</p>' + (p.given ? '<p class="mute"><b>Given.</b> ' + p.given + '</p>' : '') +
     '<details class="gsol" open><summary>Worked solution</summary><ol class="steps">' + p.steps.map(x => '<li>' + x + '</li>').join('') + '</ol>' +
     '<div class="answer"><b>Answer:</b> ' + p.ans + '</div>' + (p.trap ? '<div class="trap">' + p.trap + '</div>' : '') + '</details>' +
     (p.calc.length ? '<div class="gcalc"><span class="mute small">Solve your own numbers:</span> ' + p.calc.map(calcBtn).join(' ') + '</div>' : '') + '</section>';
-  main.innerHTML = '<h1>📘 ' + g.title + '</h1><p class="lead">Theory from the sensors lecture and the handwritten vision notes, then every vision problem from the week 8 exercises, the vision exam questions, the notes and past exams, each with a worked solution. Type in the filter to narrow everything on this page; the search box at the top searches the whole handbook.</p>' +
-    '<div class="gtools"><input id="gfilter" placeholder="Filter this guide, e.g. stereo, couch, pixel sign, 2017…" autocomplete="off"> <label class="small"><input type="checkbox" id="ghide"> practice mode (hide solutions)</label> <span id="gcount" class="mute small"></span></div>' +
+  main.innerHTML = '<h1>📘 ' + g.title + '</h1><p class="lead">' + g.lead + '</p>' +
+    '<div class="gtools"><input id="gfilter" placeholder="' + esc(g.ph) + '" autocomplete="off"> <label class="small"><input type="checkbox" id="ghide"> practice mode (hide solutions)</label> <span id="gcount" class="mute small"></span></div>' +
     '<div class="toc gtoc"><b>Theory:</b> ' + g.sections.map(s => '<a href="#g/' + gid + '/' + s.id + '">' + s.title.split(/[:(]/)[0] + '</a>').join('') + '</div>' +
     '<div class="toc gtoc"><b>Solved problems:</b> ' + g.problems.map(p => '<a href="#g/' + gid + '/' + p.id + '">' + p.title.split(/[:(]/)[0] + '</a>').join('') + '</div>' +
     '<h2 class="gpart">Theory</h2>' + g.sections.map(secHTML).join('') + '<h2 class="gpart">Solved problems</h2>' + g.problems.map(probHTML).join('');

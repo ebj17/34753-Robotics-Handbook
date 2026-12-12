@@ -246,7 +246,13 @@ const FINDER = [
     ['E1', 'Loop with input disturbance: G_yr, G_yd', 'loop', 'E1', 'ok'],
     ['E2', 'Inner loop + parallel path reduction', 'tf', 'E2', 'ok'],
     ['7.4', 'DC motor plant + PID', 'motor', 'c74', 'ok'],
-    ['7.5', 'Why independent joint control works (D + diag(J_m r²))', 'twolink', 'wk6', 'concept']] },
+    ['7.5', 'Why independent joint control works (D + diag(J_m r²))', 'ijc', 'c75', 'concept']] },
+  { src: 'Control lecture and your notes', items: [
+    ['PD / PID', 'Set-point tracking: K_p = Jω², K_d = 2ζωJ − B, e_ss = D/K_p', 'pidjoint', 'pd', 'ok'],
+    ['PID', 'Routh–Hurwitz limit K_i < (B + K_d)K_p/J', 'routh', 'pid', 'ok'],
+    ['Saturation', 'PID with |u| ≤ 50 on 1/(s(s+1))', 'pidjoint', 'sat', 'ok'],
+    ['Your notes', 'Inverse dynamics (computed torque) control, f = 5 Hz', 'invdyn', 'notes', 'ok'],
+    ['Your notes', 'Computed torque with a wrong model (robust control)', 'invdyn', 'robust', 'concept']] },
   { src: 'Vision exercises (week 8)', items: [
     ['Ex 1 Q1–Q5', 'Drone camera: car distance, altitude, take-off point', 'drone', 'm25q4', 'ok'],
     ['Ex 2', 'Couch and door: length, height, width, can it pass?', 'couch', 'couch', 'ok'],

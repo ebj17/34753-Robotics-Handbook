@@ -759,6 +759,154 @@ add({
   }
 });
 
+/* ---- control guide calculators (v4) ---- */
+function simJoint(p) { // J θ̈ + B θ̇ = sat(u) − D, PID on e = θd − θ (derivative on −θ̇), RK4
+  const { J, B, Kp, Kd, Ki, thd, D, umax, tEnd } = p; const N = 4000, dt = tEnd / N;
+  let x = [0, 0, 0]; const pts = [], us = [];
+  const sat = u => umax > 0 ? Math.max(-umax, Math.min(umax, u)) : u;
+  const fx = (t, x) => { const e = thd - x[0]; const u = sat(Kp * e - Kd * x[1] + Ki * x[2]); return [[x[1], (u - D - B * x[1]) / J, e], u]; };
+  for (let i = 0; i <= N; i++) {
+    const t = i * dt; const [k1, u] = fx(t, x); pts.push([t, x[0]]); us.push([t, u]);
+    const a = (k, h) => x.map((xi, j) => xi + h * k[j]);
+    const k2 = fx(t + dt / 2, a(k1, dt / 2))[0], k3 = fx(t + dt / 2, a(k2, dt / 2))[0], k4 = fx(t + dt, a(k3, dt))[0];
+    x = x.map((xi, j) => xi + dt / 6 * (k1[j] + 2 * k2[j] + 2 * k3[j] + k4[j]));
+  }
+  return { pts, us };
+}
+add({
+  id: 'pidjoint', topic: 'ctrl', title: 'Independent joint PD / PID on J s² + B s: design from ω and ζ, poles, Routh limit, e_ss, saturation',
+  desc: 'Lecture model: θ = [(K<sub>p</sub> + K<sub>d</sub>s + K<sub>i</sub>/s)(θ<sup>d</sup> − θ) − D] / (Js² + Bs). PD: Js² + (B + K<sub>d</sub>)s + K<sub>p</sub> = 0, e<sub>ss</sub> = D/K<sub>p</sub>. Design: K<sub>p</sub> = Jω², K<sub>d</sub> = 2ζωJ − B. PID: Js³ + (B + K<sub>d</sub>)s² + K<sub>p</sub>s + K<sub>i</sub> = 0, stable iff K<sub>i</sub> &lt; (B + K<sub>d</sub>)K<sub>p</sub>/J, e<sub>ss</sub> = 0. Optional actuator saturation |u| ≤ u<sub>max</sub> is simulated.',
+  inputs: [
+    { id: 'J', label: 'J (effective inertia)', type: 'num', def: '1' }, { id: 'B', label: 'B (effective damping)', type: 'num', def: '1' },
+    { id: 'mode', label: 'Gains', type: 'select', opts: [['gains', 'I give K_p, K_d, K_i'], ['design', 'Design K_p, K_d from ω and ζ (K_i as given)']], def: 'gains' },
+    { id: 'Kp', label: 'K_p', type: 'num', def: '64' }, { id: 'Kd', label: 'K_d', type: 'num', def: '15' }, { id: 'Ki', label: 'K_i (0 = PD)', type: 'num', def: '3.5' },
+    { id: 'w', label: 'ω (closed-loop natural frequency, design mode)', type: 'num', def: '10' }, { id: 'z', label: 'ζ (design mode)', type: 'num', def: '1' },
+    { id: 'thd', label: 'Step reference θᵈ', type: 'num', def: '10' }, { id: 'D', label: 'Constant disturbance D (subtracted at the plant input)', type: 'num', def: '40' },
+    { id: 'umax', label: 'Saturation u_max (empty = none)', type: 'num', def: '50' }, { id: 'tEnd', label: 'Simulate until t (empty = auto)', type: 'num', def: '3' }
+  ],
+  presets: [
+    { id: 'sat', name: 'Lecture: PID with saturation, 1/(s(s+1)), K_P 64, K_D 15, K_I 3.5, D 40, |u| ≤ 50', vals: { J: '1', B: '1', mode: 'gains', Kp: '64', Kd: '15', Ki: '3.5', thd: '10', D: '40', umax: '50', tEnd: '3' }, expect: 'stable (3.5 < 16·64 = 1024), e_ss = 0; saturation makes the rise much slower' },
+    { id: 'nosat', name: 'Same loop without saturation', vals: { J: '1', B: '1', mode: 'gains', Kp: '64', Kd: '15', Ki: '3.5', thd: '10', D: '40', umax: '', tEnd: '3' } },
+    { id: 'pd', name: 'Lecture: PD set-point, critically damped ω = 10, J = B = 1, D = 1', vals: { J: '1', B: '1', mode: 'design', Ki: '0', w: '10', z: '1', thd: '1', D: '1', umax: '', tEnd: '' }, expect: 'K_p = Jω² = 100, K_d = 2ζωJ − B = 19, double pole −10, e_ss = D/K_p = 0.01' },
+    { id: 'notes', name: 'Your notes: f = 5 Hz bandwidth, ζ = 1 (ω = 10π) on a unit inertia', vals: { J: '1', B: '0', mode: 'design', Ki: '0', w: '10*pi', z: '1', thd: '1', D: '0', umax: '', tEnd: '' }, expect: 'K_p = (10π)² = 986.96, K_d = 2·10π = 62.83' }
+  ],
+  run(v, o) {
+    const J = v.n('J'), B = v.n('B'); let Kp, Kd; const Ki = v.n('Ki', 0);
+    if (v.raw('mode') === 'design') { const w = v.n('w'), z = v.n('z'); Kp = J * w * w; Kd = 2 * z * w * J - B; o.steps(['K<sub>p</sub> = Jω² = ' + f(J) + '·' + f(w, 5) + '² = <b>' + f(Kp, 6) + '</b>', 'K<sub>d</sub> = 2ζωJ − B = 2·' + f(z) + '·' + f(w, 5) + '·' + f(J) + ' − ' + f(B) + ' = <b>' + f(Kd, 6) + '</b>']); if (Kd < 0) o.warn('K<sub>d</sub> &lt; 0: the plant damping alone already exceeds the requested ζ.'); }
+    else { Kp = v.n('Kp'); Kd = v.n('Kd'); }
+    const cp = Ki ? [J, B + Kd, Kp, Ki] : [J, B + Kd, Kp];
+    const poles = RB.P.roots(cp), stable = poles.every(p => p[0] < -1e-9);
+    o.kv([['characteristic polynomial', RB.fpoly(cp)], ['closed-loop poles', poles.map(z => RB.fc(z)).join(', ')], ['stable?', stable ? 'yes' : 'NO']].concat(Ki ? [['Routh–Hurwitz limit (B + K<sub>d</sub>)K<sub>p</sub>/J', f((B + Kd) * Kp / J, 6) + ' → K<sub>i</sub> = ' + f(Ki) + (Ki < (B + Kd) * Kp / J ? ' is below it: stable' : ' is NOT below it: unstable')]] : [['ω = √(K<sub>p</sub>/J)', f(Math.sqrt(Kp / J), 5)], ['ζ = (B + K<sub>d</sub>)/(2√(K<sub>p</sub>J))', f((B + Kd) / (2 * Math.sqrt(Kp * J)), 5)]]));
+    const D = v.n('D', 0), thd = v.n('thd', 1);
+    o.answer(Ki ? 'e<sub>ss</sub> = 0 for a step reference and a constant disturbance (integral action), if the loop is stable' : 'e<sub>ss</sub> = D/K<sub>p</sub> = ' + f(D) + '/' + f(Kp, 6) + ' = <b>' + f(D / Kp, 6) + '</b> (reference error is 0: the plant has a free integrator, type 1)');
+    if (!stable) return;
+    const slow = Math.min(...poles.map(p => Math.abs(p[0])));
+    const tEnd = v.raw('tEnd').trim() ? v.n('tEnd') : Math.min(8 / slow, 200);
+    const umax = v.raw('umax').trim() ? v.n('umax') : 0;
+    const lin = simJoint({ J, B, Kp, Kd, Ki, thd, D, umax: 0, tEnd });
+    const ser = [{ name: 'θ(t) linear', pts: lin.pts }, { name: 'θᵈ', pts: [[0, thd], [tEnd, thd]], dash: true, color: '#999' }];
+    if (umax > 0) { const s = simJoint({ J, B, Kp, Kd, Ki, thd, D, umax, tEnd }); ser.splice(1, 0, { name: 'θ(t) with |u| ≤ ' + f(umax), pts: s.pts }); o.note('Peak controller output without saturation: ' + f(Math.max(...lin.us.map(p => Math.abs(p[1]))), 4) + ' (limit ' + f(umax) + '). Saturation clips the input, so the rise is much slower; the final value is unchanged while the limit can hold D.'); }
+    o.plot(ser, { xlabel: 't [s]' });
+    o.note('Derivative acts on −θ̇ (no derivative kick from the step); the step response is the same as the transfer-function model otherwise.');
+  }
+});
+
+add({
+  id: 'invdyn', topic: 'ctrl', title: 'Inverse dynamics (computed torque) control of a single link: gains, control law, tracking simulation',
+  desc: 'Link with point mass m at distance l (your notes): τ = ml²θ̈ + mgl cos θ. Control law τ = m̂l²v + m̂gl cos θ, v = θ̈<sub>d</sub> + K<sub>v</sub>(θ̇<sub>d</sub> − θ̇) + K<sub>p</sub>(θ<sub>d</sub> − θ). With an exact model the error obeys ë + K<sub>v</sub>ė + K<sub>p</sub>e = 0. Critically damped: K<sub>p</sub> = ω<sub>n</sub>², K<sub>v</sub> = 2ω<sub>n</sub>, ω<sub>n</sub> = 2πf.',
+  inputs: [
+    { id: 'm', label: 'm (kg)', type: 'num', def: '1' }, { id: 'l', label: 'l (m)', type: 'num', def: '0.5' }, { id: 'g', label: 'g', type: 'num', def: '9.81' },
+    { id: 'fb', label: 'Bandwidth f (Hz) → ω_n = 2πf', type: 'num', def: '5' }, { id: 'z', label: 'ζ', type: 'num', def: '1' },
+    { id: 'mh', label: 'Model mass m̂ used by the controller (= m for a perfect model)', type: 'num', def: '1' },
+    { id: 'qd', label: 'Desired trajectory θ_d(t) (rad)', type: 'text', def: '0.5*sin(2*pi*0.5*t)' },
+    { id: 'q0', label: 'Initial θ(0), θ̇(0)', type: 'text', def: '0.2, 0' }, { id: 'T', label: 'Simulate until t', type: 'num', def: '4' }
+  ],
+  presets: [
+    { id: 'notes', name: 'Your notes: inverse dynamic control example, f = 5 Hz', vals: { m: '1', l: '0.5', g: '9.81', fb: '5', z: '1', mh: '1', qd: '0.5*sin(2*pi*0.5*t)', q0: '0.2, 0', T: '4' }, expect: 'ω_n = 10π, K_p = (10π)² = 986.96, K_v = 2·10π = 62.83; tracking error → 0' },
+    { id: 'robust', name: 'Same with a 30 % wrong mass in the model (why robust control is needed)', vals: { m: '1', l: '0.5', g: '9.81', fb: '5', z: '1', mh: '0.7', qd: '0.5*sin(2*pi*0.5*t)', q0: '0.2, 0', T: '4' }, expect: 'error no longer goes to zero: q̈ = D⁻¹D̂ v + D⁻¹(Ĥ − H)' }
+  ],
+  run(v, o) {
+    const m = v.n('m'), l = v.n('l'), g = v.n('g'), z = v.n('z'), mh = v.n('mh'); const wn = 2 * Math.PI * v.n('fb');
+    const Kp = wn * wn, Kv = 2 * z * wn;
+    o.kv([['ω<sub>n</sub> = 2πf', f(wn, 6) + ' rad/s'], ['K<sub>p</sub> = ω<sub>n</sub>²', '<b>' + f(Kp, 6) + '</b>'], ['K<sub>v</sub> = 2ζω<sub>n</sub>', '<b>' + f(Kv, 6) + '</b>'], ['error poles', RB.P.roots([1, Kv, Kp]).map(p => RB.fc(p)).join(', ')]]);
+    o.steps(['Reference r = θ̈<sub>d</sub> + K<sub>v</sub>θ̇<sub>d</sub> + K<sub>p</sub>θ<sub>d</sub>; outer loop v = r − K<sub>v</sub>θ̇ − K<sub>p</sub>θ', 'Inner loop (model): τ = ' + f(mh) + '·' + f(l) + '²·v + ' + f(mh) + '·' + f(g) + '·' + f(l) + '·cos θ', mh === m ? 'Model exact ⇒ θ̈ = v ⇒ ë + K<sub>v</sub>ė + K<sub>p</sub>e = 0: e → 0 (perfect tracking after the transient)' : 'Model wrong (m̂ ≠ m) ⇒ θ̈ = (m̂/m)v + (m̂ − m)g cos θ/(ml): the error does not go to zero → robust/adaptive outer loop needed']);
+    const qd = RB.compile(v.raw('qd'), ['t']); const h = 1e-4; const d1 = t => (qd(t + h) - qd(t - h)) / (2 * h), d2 = t => (qd(t + h) - 2 * qd(t) + qd(t - h)) / (h * h);
+    const [th0, w0] = RB.vec(v.raw('q0')); const T = v.n('T'); const N = 8000, dt = T / N;
+    let x = [th0, w0]; const P1 = [], P2 = [], E = [];
+    const fx = (t, x) => { const vv = d2(t) + Kv * (d1(t) - x[1]) + Kp * (qd(t) - x[0]); const tau = mh * l * l * vv + mh * g * l * Math.cos(x[0]); return [x[1], (tau - m * g * l * Math.cos(x[0])) / (m * l * l)]; };
+    let emax = 0;
+    for (let i = 0; i <= N; i++) { const t = i * dt; P1.push([t, x[0]]); P2.push([t, qd(t)]); E.push([t, qd(t) - x[0]]); if (t > T / 2) emax = Math.max(emax, Math.abs(qd(t) - x[0]));
+      const k1 = fx(t, x), k2 = fx(t + dt / 2, [x[0] + dt / 2 * k1[0], x[1] + dt / 2 * k1[1]]), k3 = fx(t + dt / 2, [x[0] + dt / 2 * k2[0], x[1] + dt / 2 * k2[1]]), k4 = fx(t + dt, [x[0] + dt * k3[0], x[1] + dt * k3[1]]);
+      x = [x[0] + dt / 6 * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]), x[1] + dt / 6 * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1])]; }
+    o.answer('max |e| over the second half of the run = ' + f(emax, 6) + ' rad' + (emax < 1e-4 ? ' (perfect tracking)' : ''));
+    o.plot([{ name: 'θ(t)', pts: P1 }, { name: 'θ_d(t)', pts: P2, dash: true, color: '#999' }], { xlabel: 't [s]' });
+    o.plot([{ name: 'tracking error e = θ_d − θ', pts: E }], { xlabel: 't [s]' });
+  }
+});
+
+add({
+  id: 'routh', topic: 'ctrl', title: 'Stability check: Routh–Hurwitz table and the stable range of a gain',
+  desc: 'Write the characteristic polynomial (denominator of the closed loop) in s, with parameters. Stable iff all roots have negative real part. Third order a₃s³ + a₂s² + a₁s + a₀: all a<sub>i</sub> &gt; 0 and a₂a₁ &gt; a₃a₀. Optionally scan one parameter to find where the loop is stable.',
+  inputs: [
+    { id: 'par', label: 'Parameters (name = value)', type: 'area', rows: 2, def: 'J = 1, B = 1, Kp = 64, Kd = 15, Ki = 3.5' },
+    { id: 'poly', label: 'Characteristic polynomial in s', type: 'text', def: 'J s^3 + (B + Kd) s^2 + Kp s + Ki' },
+    { id: 'scan', label: 'Optional scan: parameter min max (e.g. "Ki 0 2000")', type: 'text', def: 'Ki 0 2000' }
+  ],
+  presets: [
+    { id: 'pid', name: 'Lecture PID: K_i < (B + K_d)K_p/J', vals: { par: 'J = 1, B = 1, Kp = 64, Kd = 15, Ki = 3.5', poly: 'J s^3 + (B + Kd) s^2 + Kp s + Ki', scan: 'Ki 0 2000' }, expect: 'stable for 0 < K_i < 1024' },
+    { id: 'e17', name: 'Exam 2017 P5 closed loop 2s³ + s² + 0.3s + 0.03', vals: { par: 'kp = 0.3, ki = 0.03', poly: '2 s^3 + s^2 + kp s + ki', scan: 'kp 0 2' }, expect: 'stable; a₂a₁ = 0.3 > a₃a₀ = 0.06' },
+    { id: 'e20', name: 'Exam 2020 P5 closed loop 0.2s³ + 0.8s² + k_p s + k_i', vals: { par: 'kp = 0.5, ki = 0.1', poly: '0.2 s^3 + 0.8 s^2 + kp s + ki', scan: 'ki 0 5' }, expect: 'stable for 0 < k_i < 4k_p = 2' }
+  ],
+  run(v, o) {
+    const env = RB.parseDefs(v.raw('par') || '');
+    const coeffs = envX => { const A = RB.parseTF(v.raw('poly'), envX); const d = RB.P.trim(A.d); if (d.length !== 1) throw new Error('the polynomial must not contain division by s'); return RB.P.trim(A.n).map(x => x / d[0]); };
+    const c = coeffs(env); const n = c.length - 1;
+    // Routh table
+    const rows = [c.filter((_, i) => i % 2 === 0), c.filter((_, i) => i % 2 === 1)]; const w = rows[0].length; rows[1] = rows[1].concat(Array(w - rows[1].length).fill(0));
+    for (let k = 2; k <= n; k++) { const a = rows[k - 2], b = rows[k - 1]; const p = Math.abs(b[0]) < 1e-12 ? 1e-9 : b[0]; const r = []; for (let j = 0; j < w - 1; j++) r.push((p * a[j + 1] - a[0] * b[j + 1]) / p); r.push(0); rows.push(r); }
+    const first = rows.map(r => r[0]); let changes = 0; for (let i = 1; i < first.length; i++) if (Math.sign(first[i]) !== Math.sign(first[i - 1])) changes++;
+    o.h('<table class="grid"><tr><th></th>' + Array(w).fill(0).map((_, j) => '<th>col ' + (j + 1) + '</th>').join('') + '</tr>' + rows.map((r, i) => '<tr><th>s<sup>' + (n - i) + '</sup></th>' + r.map(x => '<td>' + f(x, 5) + '</td>').join('') + '</tr>').join('') + '</table>');
+    const roots = RB.P.roots(c);
+    o.kv([['polynomial', RB.fpoly(c)], ['roots', roots.map(z => RB.fc(z)).join(', ')], ['sign changes in the first column', changes + ' → ' + changes + ' root(s) in the right half-plane']].concat(n === 3 ? [['3rd order test a₂a₁ &gt; a₃a₀', f(c[1] * c[2], 6) + (c[1] * c[2] > c[0] * c[3] ? ' &gt; ' : ' ≤ ') + f(c[0] * c[3], 6)]] : []));
+    o.answer(changes === 0 && c.every(x => x > 0) ? 'Stable' : 'Not asymptotically stable');
+    const sc = v.raw('scan').trim();
+    if (sc) {
+      const [name, lo, hi] = sc.split(/\s+/); if (!(name in env)) throw new Error('parameter "' + name + '" is not defined');
+      const a = RB.num(lo), b = RB.num(hi); const N = 2000; let prev = null, start = null; const ivs = [];
+      const st = x => { const e2 = Object.assign({}, env); e2[name] = Rf.make([x]); return RB.P.roots(coeffs(e2)).every(p => p[0] < -1e-12); };
+      const edge = (x0, x1) => { let s0 = st(x0); for (let k = 0; k < 50; k++) { const m = (x0 + x1) / 2; if (st(m) === s0) x0 = m; else x1 = m; } return (x0 + x1) / 2; };
+      for (let i = 0; i <= N; i++) { const x = a + (b - a) * i / N; const s = st(x); if (prev !== null && s !== prev.s) { const e = edge(prev.x, x); if (s) start = e; else { ivs.push([start, e]); start = null; } } else if (prev === null && s) start = x; prev = { x, s }; }
+      if (start !== null) ivs.push([start, b]);
+      o.answer('Stable for ' + name + ' in ' + (ivs.length ? ivs.map(([p, q]) => '(' + f(p, 5) + ', ' + f(q, 5) + ')').join(' ∪ ') : 'no part of') + ' (scanned ' + f(a) + ' … ' + f(b) + ')');
+    }
+  }
+});
+
+add({
+  id: 'ijc', topic: 'ctrl', title: 'Why independent joint control works: D̃ = D + diag(J_m r²) and the coupling torque for a 2-link arm',
+  desc: 'Exercise 7.5. With gears, D̃(q) = D(q) + diag(J<sub>m1</sub>r₁², J<sub>m2</sub>r₂²). IJC uses only diag(D̃) and g; the neglected torque is τ<sub>cpl</sub> = (D̃ − diag D̃)q̈<sub>cmd</sub> + C(q, q̇)q̇. Bigger r ⇒ D̃ more diagonal ⇒ smaller relative coupling.',
+  inputs: [
+    { id: 'm', label: 'm₁, m₂', type: 'text', def: '1, 1' }, { id: 'l1', label: 'l₁', type: 'num', def: '1' },
+    { id: 'lc', label: 'l_c1, l_c2', type: 'text', def: '0.5, 0.5' }, { id: 'I', label: 'I₁, I₂', type: 'text', def: '1/12, 1/12' },
+    { id: 'Jm', label: 'J_m1, J_m2 (motor rotor inertia)', type: 'text', def: '1e-3, 1e-3' }, { id: 'r', label: 'Gear ratios to compare (one per line or comma separated)', type: 'text', def: '1, 20, 100' },
+    { id: 'q2', label: 'q₂ (deg)', type: 'num', def: '0' }, { id: 'dq', label: 'q̇₁, q̇₂ (rad/s)', type: 'text', def: '1, 1' }, { id: 'ddq', label: 'q̈_cmd (rad/s²)', type: 'text', def: '1, 1' }
+  ],
+  presets: [{ id: 'c75', name: 'Control exercise 7.5 (illustrative numbers: the sheet gives no values)', vals: {}, expect: 'off-diagonal / diagonal ratio and |τ_cpl| relative to the IJC torque shrink as r grows' }],
+  run(v, o) {
+    const [m1, m2] = RB.vec(v.raw('m')), [lc1, lc2] = RB.vec(v.raw('lc')), [I1, I2] = RB.vec(v.raw('I')), [J1, J2] = RB.vec(v.raw('Jm'));
+    const rs = RB.vec(v.raw('r')); const q = [0, v.n('q2') * RB.D2R], dq = RB.vec(v.raw('dq')), ddq = RB.vec(v.raw('ddq'));
+    const rowsT = [];
+    for (const r of rs) {
+      const t = RB.twoLink({ m1, m2, l1: v.n('l1'), lc1, lc2, I1, I2, g: 0, q, dq, ddq, Jm: [J1 * r * r, J2 * r * r] });
+      const D = t.D; const off = [D[0][1] * ddq[1], D[1][0] * ddq[0]]; const cpl = [off[0] + t.Cdq[0], off[1] + t.Cdq[1]]; const diag = [D[0][0] * ddq[0], D[1][1] * ddq[1]];
+      const nrm = x => Math.hypot(x[0], x[1]);
+      rowsT.push('<tr><td>' + f(r) + '</td><td>' + UI.matHTML(D, '', 4) + '</td><td>' + f(Math.max(Math.abs(D[0][1] / D[0][0]), Math.abs(D[1][0] / D[1][1])), 4) + '</td><td>' + f(nrm(cpl), 5) + '</td><td>' + f(nrm(diag), 5) + '</td><td>' + f(nrm(cpl) / nrm(diag) * 100, 3) + ' %</td></tr>');
+    }
+    o.h('<table class="grid"><tr><th>r</th><th>D̃(q)</th><th>max |off-diag/diag|</th><th>‖τ<sub>cpl</sub>‖</th><th>‖diag(D̃)q̈‖</th><th>coupling share</th></tr>' + rowsT.join('') + '</table>');
+    o.answer('Higher gear ratio ⇒ the motor term J<sub>m</sub>r² dominates the diagonal ⇒ coupling is a small share of the torque ⇒ each joint behaves like an independent SISO system J<sub>eff</sub>s² + B<sub>eff</sub>s.');
+  }
+});
+
 /* ===================== 8. Vision ===================== */
 const camInputs = [
   { id: 'lam', label: 'λ focal length (mm, or 1 if f is in pixels)', type: 'num', def: '8' },
