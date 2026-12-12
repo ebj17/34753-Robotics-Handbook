@@ -98,6 +98,7 @@ function bodyScene(el, key, D, moving, edges, res, opts) {
     if (k > 1) edges.forEach(([a, b]) => S.line(pos(a, Tp), pos(b, Tp), { color: VZ.COL.ghost, w: 1.5, alpha: 0.6 }));
     edges.forEach(([a, b]) => S.line(pos(a, Tk), pos(b, Tk), { color: VZ.COL.link, w: 3 }));
     const hi = opts.hi || [];
+    (opts.frames || []).forEach(F => { if (k) S.frame(F.T, F.name, { size: ext * 0.2, alpha: 0.35, w: 1.2, nolabel: true }); S.frame(RB.mul(Tk, F.T), F.name, { size: ext * 0.28, name: F.name }); });
     moving.forEach(m => S.pt(pos(m, Tk), { color: hi.includes(m) ? VZ.COL.target : VZ.COL.acc, r: hi.includes(m) ? 6 : 3.5, label: m }));
     if (k && hi.length) hi.forEach(m => S.path([pos(m, RB.eye(4)), ...res.steps.slice(0, k).map(s => pos(m, s.T))], { color: VZ.COL.target, w: 1.2, dash: true }));
     if (k) { const s = res.steps[k - 1]; const L = ext * 0.9; const c = VZ.COL.joint;
@@ -124,7 +125,8 @@ add({
     { id: 'mov', label: 'Moving points (attached to the body)', type: 'text', def: 'A B C D E F G H' },
     { id: 'edges', label: 'Edges to draw (optional)', type: 'text', def: 'AB BC CD DA EF FG GH HE AF BG CH DE' },
     { id: 'ops', label: 'Motions in order', type: 'area', rows: 4, def: 'rot z 30\nrot E H 40\ntrans B C 2' },
-    { id: 'hi', label: 'Points asked for', type: 'text', def: 'F' }
+    { id: 'hi', label: 'Points asked for', type: 'text', def: 'F' },
+    { id: 'fr', label: 'Frames attached to the body (optional; start pose): name | origin | axis = … | axis = …', type: 'area', rows: 2, def: '' }
   ],
   presets: [],
   run(v, o) {
@@ -139,9 +141,97 @@ add({
     o.mat(res.T, 'T (new = T · old)');
     hi.forEach(m => o.answer(m + ' after all motions = <b>' + fv(RB.mul(res.T, [...D.vec(m), 1]).slice(0, 3), 4) + '</b> (start ' + fv(D.vec(m), 4) + ')'));
     o.h('<table class="grid"><tr><th>point</th><th>start</th><th>after all motions</th></tr>' + moving.map(m => '<tr><td>' + m + '</td><td>' + fv(D.vec(m), 3) + '</td><td>' + fv(RB.mul(res.T, [...D.vec(m), 1]).slice(0, 3), 4) + '</td></tr>').join('') + '</table>');
+    const Fs = parseFrames(v.raw('fr'), D);
+    Fs.forEach(F => { F.warn.forEach(w => o.warn(w)); o.mat(F.T, esc(F.name) + ' at the start'); const Tn = RB.mul(res.T, F.T); o.mat(Tn, esc(F.name) + ' after all motions = T · ' + esc(F.name)); o.answer(esc(F.name) + ' after all motions: origin <b>' + fv(RB.pof(Tn), 4) + '</b>, x = ' + fv(col(Tn, 0), 3) + ', y = ' + fv(col(Tn, 1), 3) + ', z = ' + fv(col(Tn, 2), 3)); });
     const extra = D.order.filter(n => !moving.includes(n) && Array.isArray(D.env[n]) && D.env[n].flat().length === 3);
     if (extra.length) o.p('<span class="mute">Fixed vectors / points: ' + extra.map(n => n + ' = ' + fv(D.vec(n), 4)).join(', ') + '</span>');
-    if (hasViz(o)) { const edges = v.raw('edges').trim() ? parseEdges(v.raw('edges'), D.order) : []; o.viz((el, ctx) => bodyScene(el, ctx && ctx.key ? ctx.key : 'bodymove', D, moving, edges, res, { hi })); }
+    if (hasViz(o)) { const edges = v.raw('edges').trim() ? parseEdges(v.raw('edges'), D.order) : []; o.viz((el, ctx) => bodyScene(el, ctx && ctx.key ? ctx.key : 'bodymove', D, moving, edges, res, { hi, frames: Fs })); }
+  }
+});
+
+/* ================================================================ 1b. frames from points (axes along edges, right-hand rule) */
+const lit = v => Array.isArray(v) ? '[' + v.map(r => (Array.isArray(r) ? r : [r]).map(x => String(+x)).join(' ')).join('; ') + ']' : String(+v);
+function envLit(env, order) { return order.filter(n => n in env && n !== 'ans').map(n => n + ' = ' + lit(env[n])).join('\n'); }
+function mEval(prefix, expr) {
+  const res = UI.mscript(prefix + '\n__v = ' + expr);
+  const last = res[res.length - 1]; if (!last || last.error || last.name !== '__v') throw new Error('cannot evaluate "' + expr + '"' + (last && last.error ? ': ' + last.error : ''));
+  return last.value;
+}
+const frameHelp = 'One frame per line: <code>name | origin | x = C - B | y = D - B</code>. Give the origin and any <b>two</b> axes (x, y or z) as expressions in the points; they are normalised, the second is made perpendicular to the first (with a warning if it was not), and the third follows from the right-hand rule (x = y × z, y = z × x, z = x × y).';
+function parseFrames(src, D) {
+  const pre = envLit(D.env, D.order), out = [];
+  for (const raw of String(src || '').split('\n')) {
+    const l = raw.replace(/%.*$/, '').trim(); if (!l) continue;
+    const parts = l.split('|').map(s => s.trim());
+    if (parts.length !== 4) throw new Error('frame lines need 4 fields: name | origin | a = … | b = … → ' + l);
+    const vec3 = e => { const v = mEval(pre, e); const fl = Array.isArray(v) ? v.flat() : null; if (!fl || fl.length !== 3) throw new Error('"' + e + '" is not a 3-vector'); return fl; };
+    const p = vec3(parts[1]);
+    const ax = parts.slice(2).map(s => { const m = s.match(/^([xyz])\s*=\s*(.+)$/i); if (!m) throw new Error('write an axis as x = …, y = … or z = …: ' + s); return { i: 'xyz'.indexOf(m[1].toLowerCase()), e: m[2], v: vec3(m[2]) }; });
+    if (ax[0].i === ax[1].i) throw new Error(parts[0] + ': give two different axes');
+    const e = [null, null, null], warn = [];
+    const u1 = RB.unit(ax[0].v); const d = RB.dot(ax[1].v, u1);
+    if (Math.abs(d) > 1e-6 * RB.norm(ax[1].v)) warn.push(parts[0] + ': ' + 'xyz'[ax[1].i] + ' was not perpendicular to ' + 'xyz'[ax[0].i] + ' (dot = ' + f(d) + '); its perpendicular part is used');
+    const u2 = RB.unit(v3.sub(ax[1].v, v3.sc(u1, d)));
+    e[ax[0].i] = u1; e[ax[1].i] = u2;
+    const k = 3 - ax[0].i - ax[1].i; e[k] = RB.cross(e[(k + 1) % 3], e[(k + 2) % 3]);
+    const R = [0, 1, 2].map(i => [e[0][i], e[1][i], e[2][i]]);
+    out.push({ name: parts[0], p, R, T: RB.H(R, p), ax, k, warn, raw: ax.map(a => a.v) });
+  }
+  return out;
+}
+function frameRule(F) { const n = 'xyz'; const a = (F.k + 1) % 3, b = (F.k + 2) % 3; return n[F.k] + '<sub>' + esc(F.name) + '</sub> = ' + n[a] + ' × ' + n[b] + ' = ' + fv(F.R.map(r => r[F.k]), 4); }
+add({
+  id: 'framept', topic: 'rot', title: 'Frames from points: axes along edges, right-hand rule, ᵁT_B, inverses and points in other frames',
+  desc: 'For “frame B is attached to the block with x<sub>B</sub> along BC and y<sub>B</sub> along BD; find ᵁT<sub>B</sub>, the position of U in B, point F in frame E …”. Points are written in the reference frame. ' + frameHelp + ' Then evaluate anything Matlab-like with the frames as 4×4 matrices; write a point as <code>[E;1]</code> to make it homogeneous, e.g. <code>inv(UTB)*[O;1]</code>.',
+  inputs: [
+    { id: 'pts', label: 'Points (Matlab-like, [a b c] is a point in the reference frame)', type: 'area', rows: 6, def: 'O = [0 0 0]\nB = [5 14 -2]\nC = [5 10 0]\nD = [0 14 -2]' },
+    { id: 'fr', label: 'Frames: name | origin | axis = … | axis = …', type: 'area', rows: 3, def: 'UTB | B | x = C - B | y = D - B' },
+    { id: 'eval', label: 'Evaluate (one per line, optional)', type: 'area', rows: 3, def: 'BPU = inv(UTB)*[O;1]' },
+    { id: 'edges', label: 'Edges to draw (optional)', type: 'text', def: 'BC BD' }
+  ],
+  presets: [],
+  run(v, o) {
+    const D = defs(v.raw('pts'));
+    const Fs = parseFrames(v.raw('fr'), D);
+    if (!Fs.length) throw new Error('define at least one frame');
+    Fs.forEach(F => {
+      F.warn.forEach(w => o.warn(w));
+      o.steps([
+        'origin of ' + esc(F.name) + ' = ' + fv(F.p, 4),
+        ...F.ax.map((a, j) => 'xyz'[a.i] + '<sub>' + esc(F.name) + '</sub> ∥ <code>' + esc(a.e) + '</code> = ' + fv(a.v, 4) + ' → unit ' + fv(F.R.map(r => r[a.i]), 4) + (j === 1 && F.warn.length ? ' (perpendicular part)' : '')),
+        frameRule(F) + ' (right-hand rule; check det R = ' + f(RB.det ? RB.det(F.R) : 1) + ')'
+      ]);
+      o.mat(F.T, esc(F.name));
+    });
+    const env = Object.assign({}, D.env), order = D.order.slice();
+    Fs.forEach(F => { env[F.name] = F.T; order.push(F.name); });
+    const pre = envLit(env, order);
+    const ev = v.raw('eval').split('\n').map(s => s.replace(/%.*$/, '').trim()).filter(s => s);
+    if (ev.length) {
+      const src = ev.map(l => l.replace(/\[\s*([A-Za-z_]\w*)\s*;\s*1\s*\]/g, (m, n) => { const x = env[n]; const fl = Array.isArray(x) ? x.flat() : null; return fl && fl.length === 3 ? '[' + fl.join('; ') + '; 1]' : m; })).join('\n');
+      const n0 = UI.mscript(pre).length;
+      const res = UI.mscript(pre + '\n' + src).slice(n0);
+      res.forEach((r, i) => {
+        if (r.error) { o.warn((ev[i] || r.src || '') + ': ' + r.error); return; }
+        const val = r.value;
+        if (Array.isArray(val)) { const fl = val.flat(); if (val[0] && val[0].length === 1) o.answer(esc(r.name || 'ans') + ' = <b>' + fv(fl, 4) + '</b>'); else o.mat(val, esc(r.name || 'ans')); }
+        else o.answer(esc(r.name || 'ans') + ' = <b>' + f(val, 4) + '</b>');
+      });
+    }
+    if (hasViz(o)) {
+      const edges = v.raw('edges').trim() ? parseEdges(v.raw('edges'), D.order) : [];
+      o.viz((el, ctx) => {
+        const VZ = G.VZ, pts = D.order.filter(n => { const x = D.env[n]; return Array.isArray(x) && x.flat().length === 3; });
+        const all = pts.map(n => D.vec(n)).concat([[0, 0, 0]]); Fs.forEach(F => all.push(F.p));
+        const ext = Math.max(...all.map(p => Math.hypot(...p)), 1);
+        VZ.scene(el, ctx && ctx.key ? ctx.key : 'framept', S => {
+          S.frame(RB.eye(4), 'U', { size: ext * 0.22, name: 'ref' });
+          edges.forEach(([a, b]) => S.line(D.vec(a), D.vec(b), { color: VZ.COL.link, w: 2.5 }));
+          pts.forEach(n => S.pt(D.vec(n), { color: VZ.COL.acc, r: 3.5, label: n }));
+          Fs.forEach(F => S.frame(F.T, F.name, { size: ext * 0.3, name: F.name }));
+        }, { fitExtra: all });
+      });
+    }
   }
 });
 
@@ -180,9 +270,12 @@ add({
     const Rn = R; const sols = solveSeq(seq, Rn);
     const C = { x: 0, y: 1, z: 2 };
     const sym = (() => { // symbolic product with c1 s1 ...
-      const E = (ax, i) => { const c = 'c' + i, s = 's' + i; if (ax === 'x') return [['1', '0', '0'], ['0', c, '-' + s], ['0', s, c]]; if (ax === 'y') return [[c, '0', s], ['0', '1', '0'], ['-' + s, '0', c]]; return [[c, '-' + s, '0'], [s, c, '0'], ['0', '0', '1']]; };
-      const mulS = (A, B) => A.map(r => B[0].map((_, j) => { const terms = []; for (let k = 0; k < 3; k++) { const a = r[k], b = B[k][j]; if (a === '0' || b === '0') continue; let sg = 1, x = a, y = b; if (x[0] === '-') { sg = -sg; x = x.slice(1); } if (y[0] === '-') { sg = -sg; y = y.slice(1); } const t = (x === '1' ? '' : x) + (y === '1' ? '' : y) || '1'; terms.push((sg < 0 ? '-' : '+') + t); } if (!terms.length) return '0'; let s = terms.join(' ').replace(/^\+/, ''); return s.replace(/ \+/g, ' + ').replace(/ -/g, ' − ').replace(/^-/, '−'); }));
-      return mulS(mulS(E(seq[0], 1), E(seq[1], 2)), E(seq[2], 3));
+      // entries are lists of terms [sign, factor string]; '' = 1
+      const T = (sg, x) => [[sg, x]], Z = [];
+      const E = (ax, i) => { const c = 'c' + i, s = 's' + i; if (ax === 'x') return [[T(1, ''), Z, Z], [Z, T(1, c), T(-1, s)], [Z, T(1, s), T(1, c)]]; if (ax === 'y') return [[T(1, c), Z, T(1, s)], [Z, T(1, ''), Z], [T(-1, s), Z, T(1, c)]]; return [[T(1, c), T(-1, s), Z], [T(1, s), T(1, c), Z], [Z, Z, T(1, '')]]; };
+      const mulS = (A, B) => A.map(r => B[0].map((_, j) => { const out = []; for (let k = 0; k < 3; k++) for (const [sa, xa] of r[k]) for (const [sb, xb] of B[k][j]) out.push([sa * sb, xa + xb]); return out; }));
+      const str = M => M.map(r => r.map(ts => { if (!ts.length) return '0'; return ts.map(([sg, x], n) => (sg < 0 ? (n ? ' − ' : '−') : (n ? ' + ' : '')) + (x || '1')).join(''); }));
+      return str(mulS(mulS(E(seq[0], 1), E(seq[1], 2)), E(seq[2], 3)));
     })();
     o.mat(sym, 'Rot(' + seq[0] + ',q₁)Rot(' + seq[1] + ',q₂)Rot(' + seq[2] + ',q₃)');
     if (!sols.length) { o.warn('No exact solution found: check the matrix.'); return; }
@@ -551,6 +644,27 @@ P('ctdesign', [
 ]);
 P('rigidke', [{ id: 'xbrick', name: 'Dynamics examples Q4: brick 10 × 15 × 20 cm, 4 g/cm³, spinning about a body diagonal at 6 rad/s', vals: { shape: 'box', m: '12', rho: '4000', dims: '0.15, 0.2, 0.1', w: '0.15 0.2 0.1, 6', d: '' }, expect: 'I = diag(0.05, 0.0325, 0.0625) kg·m²; K = 0.757 J (the sheet prints 0.02103 J: it forgot the factor ω² = 36)' }]);
 
+/* ---- Einar's Mech & Control notebook (non-duplicates) */
+const BLK14 = 'O = [0 0 0]\nF = [0 10 0]\nE = [0 14 0]\nC = [5 10 0]\nK = [5 14 0]\nL = [0 10 -2]\nD = [0 14 -2]\nG = [5 10 -2]\nB = [5 14 -2]';
+const EDG14 = 'FE FC CK KE LD LG GB BD FL ED CG KB';
+P('framept', [
+  { id: 'nb17a', name: 'NUS Quiz 1.1 2017 Q1 a, b: ᴬT_E (z_E = Y_A, y_E along E→A) and F = (1, 2, 3) in E', vals: { pts: 'O = [0 0 0]\nC = [0 6 0]\nD = [5 6 4]\nE = [5 0 4]\nF = [1 2 3]', fr: 'ATE | E | z = [0 1 0] | y = O - E', eval: 'EPF = inv(ATE)*[F;1]', edges: 'OC CD DE EO' }, expect: 'x_E = y_E × z_E = (0.625, 0, −0.781); ᴱP_F = (−1.718, 3.748, 2)' },
+  { id: 'nb14a', name: 'NUS Quiz 1.1 2014 Q1 a, b: ᵁT_B (x_B along BC, y_B along BD) and U seen from B', vals: { pts: BLK14, fr: 'UTB | B | x = C - B | y = D - B', eval: 'BPU = inv(UTB)*[O;1]', edges: EDG14 }, expect: 'x_B = (0, −0.894, 0.447), y_B = (−1, 0, 0), z_B = (0, −0.447, −0.894), p = (5, 14, −2)' },
+  { id: 'nb09', name: 'NUS Quiz 2009 Q1–4: ᴬP_B, ᴬR_B (z_B = X_A, y_B along B→A), ᴬT_B, unit vector CD', vals: { pts: 'O = [0 0 0]\nB = [0 2 3]\nC = [5 2 3]\nD = [4 0 0]', fr: 'ATB | B | z = [1 0 0] | y = O - B', eval: 'APB = B\nARB = R(ATB)\nuCD = (D - C)/norm(D - C)', edges: 'OB BC CD' }, expect: 'x_B = y_B × z_B = (0, −0.832, 0.555); û_CD = (−0.267, −0.535, −0.802)' },
+  { id: 'nb13', name: 'NUS Quiz 2013 Q1: ᴬT_E with y_E = Z_A and z_E along E→A', vals: { pts: 'O = [0 0 0]\nE = [3 4 0]', fr: 'ATE | E | y = [0 0 1] | z = O - E', eval: '', edges: 'OE' }, expect: 'ᴬT_E = [0.8 0 −0.6 3; −0.6 0 −0.8 4; 0 1 0 0]' }
+]);
+P('bodymove', [
+  { id: 'nb17c', name: 'NUS Quiz 1.1 2017 Q1 c: body with B (= A at start) and E: Rot(x_A, 30°), Rot(y_B, 60°), Trans(5, 0, 4) along B', vals: { pts: 'O = [0 0 0]\nC = [0 6 0]\nD = [5 6 4]\nE = [5 0 4]\nBx = [1 0 0]\nBy = [0 1 0]\nBz = [0 0 1]', mov: 'O C D E Bx By Bz', edges: 'OC CD DE EO', ops: 'rot x 30\nrot O By 60\ntrans O Bx 5\ntrans O Bz 4', hi: 'E', fr: 'ATE | E | z = [0 1 0] | y = O - E' }, expect: 'ᴬT_E,new = Rot(x, 30°)·Rot(y, 60°)·Trans(5, 0, 4)·ᴬT_E' },
+  { id: 'nb14c', name: 'NUS Quiz 1.1 2014 Q1 c: Rot(Z_U, 60°), Trans along BC by 5, Rot(X_U, 90°) → ᵁP_E', vals: { pts: BLK14, mov: 'F E C K L D G B', edges: EDG14, ops: 'rot z 60\ntrans B C 5\nrot x 90', hi: 'E', fr: 'UTB | B | x = C - B | y = D - B' }, expect: 'ᵁT_B3 = Rot(x, 90°)·Rot(z, 60°)·ᵁT_B·Trans(5, 0, 0); E = (−8.251, −2.236, 4.764)' },
+  { id: 'nb09m', name: 'NUS Quiz 2009 Q5: CD rotates 60° about x_B, then slides 2 along itself C→D → new D', vals: { pts: 'O = [0 0 0]\nB = [0 2 3]\nC = [5 2 3]\nD = [4 0 0]\nBx = B + cross((O - B)/norm(O - B), [1 0 0])', mov: 'C D', edges: 'CD OB', ops: 'rot B Bx 60\ntrans C D 2', hi: 'D', fr: '' }, expect: 'rotation about the line through B along x_B, then 2 along the new C→D' }
+]);
+P('eulerany', [{ id: 'nb17q2', name: 'NUS Quiz 1.1 2017 Q2: ᴬR_B = Rot(x,q1)Rot(y,q2)Rot(z,q3)', vals: { seq: 'xyz', R: '0 -0.5 0.866025\n0.866025 -0.433013 -0.25\n0.5 0.75 0.433013' }, expect: '(30°, 60°, 90°) or (−150°, 120°, −90°)' }]);
+P('dhbt', [
+  { id: 'nbq2', name: 'NUS Quiz 2 Q3: planar R–P–R arm (q₂ = slider length, last link h = 1): Jacobian and singularities', vals: { tab: 'R q1-90 0 0 -90\nP 0 q2 0 90\nR q3+90 0 1 0', q: '30, 1, 45', base: '', tool: '', task: 'vx vy', map: 'q2 q3', qd: '', ctx: '', ctxe: '' }, expect: 'J = [−q₂s₁ − h s₁₃, c₁, −h s₁₃; q₂c₁ + h c₁₃, s₁, h c₁₃]; rank < 2 only when q₂ = 0 and c₃ = 0 (q₃ = ±90°)' },
+  { id: 'nb13q1', name: 'NUS Quiz 2 2013 Q1: 3R arm, frames by DH, ᵁT_T(q₁, q₂, q₃) with base ᵁT₀ and tool ³T_T', vals: { tab: 'R q1 0 2 -90\nR q2 1 3 0\nR q3 1 4 0', q: '0, 0, 0', base: '0 0 1 0\n1 0 0 0\n0 1 0 2\n0 0 0 1', tool: '0 0 1 1\n0 -1 0 0\n1 0 0 -3\n0 0 0 1', task: '', map: '', qd: '', ctx: '', ctxe: '' }, expect: 'NUS table (θ, r, d, α): (q₁, 0, 2, −90°), (q₂, 1, 3, 0), (q₃, 1, 4, 0); at q = 0: E = (0, 9, 4), T = (0, 10, 1)' },
+  { id: 'nb13q3', name: 'NUS Quiz 2 2013 Q3: R + P arm (fixed 2 + slider q₂): full Jacobian and singularity', vals: { tab: 'R q1-90 0 0 -90\nP 0 2+q2 0 0', q: '30, 1', base: '', tool: '', task: 'vx vy', map: 'q1 q2', qd: '', ctx: '', ctxe: '' }, expect: 'J = [−(2+q₂)s₁, c₁; (2+q₂)c₁, s₁]; det = −(2 + q₂) → singular only at q₂ = −2 (slider collapsed through the joint: outside the physical range)' }
+]);
+
 /* ================================================================ live visuals inside guide problems */
 // <div class="xviz" data-calc="dhbt" data-preset="x21q1"></div> renders the visuals of that calculator preset in place
 function embed(el) {
@@ -589,6 +703,12 @@ S.push({ id: 'xmotion', title: 'Moving a block: rotations about edges, fixed axe
 <li>A corner on the rotation axis does not move during that rotation, a quick check of your numbers.</li>
 <li>To find a corner you are not given (NUS Quiz 1 2024 Q1a): build unit vectors from the edge directions, x̂ = (3, 4, 5)/√50, ŷ = (4, 2, −4)/6, ẑ = x̂ × ŷ, then walk along the edges with their lengths: B = E − 3x̂ − 1ŷ + 2ẑ.</li></ul>
 <p>Calculator: <a href="#c/bodymove">block / rigid-body motions</a> (3D step-through of every motion).</p>` });
+S.push({ id: 'xframes', title: 'Frames from points: “x along BC, y along BD” and the right-hand rule', kw: 'frame from points edges unit vector cross product right hand rule x = y cross z position of u in b inverse transform point in other frame', html: `
+<ul><li>Origin = the named point. Each named axis = the edge vector divided by its length, e.g. x<sub>B</sub> = (C − B)/|C − B|.</li>
+<li>The third axis comes from the cyclic rule <b>x = y × z, y = z × x, z = x × y</b>. The order matters: z × y gives −x, which makes a left-handed frame (det R = −1). Your notebook does this in three places (2017 Q1 a, 2009 Q2), so check det R = +1.</li>
+<li>ᵁT<sub>B</sub> = [x<sub>B</sub> y<sub>B</sub> z<sub>B</sub> p<sub>B</sub>; 0 0 0 1]. The position of U seen from B is the last column of ᴮT<sub>U</sub> = (ᵁT<sub>B</sub>)⁻¹ = [Rᵀ, −Rᵀp]. A point given in A is found in E by ᴱP = (ᴬT<sub>E</sub>)⁻¹ ᴬP.</li>
+<li>A motion “about y<sub>B</sub>” or “along itself” uses the body frame, so it post-multiplies: T ← T·M. In the block calculator, track the body axes as extra moving points (By = B + y<sub>B</sub>) and rotate about the line B→By.</li></ul>
+<p class="mute">Calculators: <a href="#c/framept">frames from points</a>, <a href="#c/bodymove">block motions</a> (with frames attached).</p>` });
 S.push({ id: 'xeuler', title: 'Angles of any 3-rotation sequence (z-x-z, x-y-z, …)', kw: 'euler angles zxz xyz sequence atan2 two solutions singular gimbal', html: `
 <ol><li>Multiply the three elementary rotations symbolically (or read the given product).</li>
 <li>Find the entry that holds only the middle angle: for Rot(z)Rot(x)Rot(z) it is r₃₃ = cos q₂; for Rot(x)Rot(y)Rot(z) it is r₁₃ = sin q₂.</li>
@@ -722,6 +842,44 @@ PR.push({ id: 'pfu', src: 'Lagrange–Euler 2-link example (Fu, Lee, Gonzalez) �
   steps: ['D₁₁ = Tr(U₁₁J₁U₁₁<sup>T</sup>) + Tr(U₂₁J₂U₂₁<sup>T</sup>) = <b>⅓m₁l² + 4⁄3m₂l² + m₂C₂l²</b>; D₁₂ = D₂₁ = <b>⅓m₂l² + ½m₂l²C₂</b>; D₂₂ = <b>⅓m₂l²</b>.', 'h₁ = −½m₂S₂l²θ̇₂² − m₂S₂l²θ̇₁θ̇₂; h₂ = ½m₂S₂l²θ̇₁².', 'c₁ = ½m₁glC₁ + ½m₂glC₁₂ + m₂glC₁; c₂ = ½m₂glC₁₂.', 'Same result as the course method (centre-of-mass Jacobians, rods with I = ml²/12). The Newton–Euler example on the same arm reaches identical torques; that method is not in 34753.'],
   ans: 'τ = D(θ)θ̈ + h(θ, θ̇) + c(θ) with the entries above.', calc: [['lagr', 'xfu', 'Lagrange calculator'], ['twolink', 'wk6', 'Week 6 two-link calculator']], viz: X('lagr', 'xfu') });
 
+/* ---- Einar's Mech & Control notebook */
+const NB = 'Mech & Control notebook';
+PR.push({ id: 'pn17', src: NB + ': NUS Quiz 1.1 2017 Q1', figs: fig('nb17'), title: 'Frame E from points, F in E, then move the body (B and E attached)', kw: 'nus 2017 quiz 1.1 frame e z_e y_e cross product point f in e body motions rot x_a rot y_b trans along itself',
+  q: 'A and B coincide at the origin. C(0,6,0), D(5,6,4), E(5,0,4). Frame E has z<sub>E</sub> along Y<sub>A</sub> and y<sub>E</sub> pointing from E to A. a) ᴬT<sub>E</sub>. b) F = (1, 2, 3) in A: find F in E. c) E and B are attached to the body. It rotates 30° about X<sub>A</sub>, then 60° about y<sub>B</sub>, then translates (5, 0, 4) along its own frame B. Find the new ᴬT<sub>E</sub>.', given: '',
+  steps: ['z<sub>E</sub> = (0, 1, 0); y<sub>E</sub> = (A − E)/|A − E| = (−5, 0, −4)/√41 = (−0.781, 0, −0.625).', 'x<sub>E</sub> = y<sub>E</sub> × z<sub>E</sub> = <b>(0.625, 0, −0.781)</b>. Your notebook used z × y and got (−0.625, 0, 0.781). That frame is left-handed (det R = −1).', 'ᴬT<sub>E</sub> = [0.625 −0.781 0 5; 0 0 1 0; −0.781 −0.625 0 4; 0 0 0 1].', 'b) ᴱP<sub>F</sub> = (ᴬT<sub>E</sub>)⁻¹ ᴬP<sub>F</sub> = Rᵀ(F − E) = <b>(−1.718, 3.748, 2)</b>.', 'c) B starts as I. Rot(X<sub>A</sub>) is a fixed-frame motion, and Rot(y<sub>B</sub>) and Trans(5, 0, 4) are body-frame motions, so T<sub>B</sub> = Rot(x, 30°)·Rot(y, 60°)·Trans(5, 0, 4). Then ᴬT<sub>E,new</sub> = T<sub>B</sub>·ᴬT<sub>E</sub>.', 'Origin of E → <b>(11.928, 2.330, −4.036)</b>, x<sub>E</sub> = (−0.364, 0.466, −0.807), y<sub>E</sub> = (−0.931, −0.182, 0.315), z<sub>E</sub> = (0, 0.866, 0.5).'],
+  ans: 'a) x<sub>E</sub> = (0.625, 0, −0.781), y<sub>E</sub> = (−0.781, 0, −0.625), z<sub>E</sub> = (0, 1, 0), p = (5, 0, 4). b) (−1.718, 3.748, 2). c) origin (11.93, 2.33, −4.04).', trap: 'Get the third axis from the cyclic order: x = y × z. Writing z × y flips the sign.',
+  calc: [['framept', 'nb17a', 'Frames from points'], ['bodymove', 'nb17c', 'Body motions with frame E']], viz: X('framept', 'nb17a') + X('bodymove', 'nb17c') });
+PR.push({ id: 'pn17q2', src: NB + ': NUS Quiz 1.1 2017 Q2', title: 'Angles of R = Rot(x, q₁)Rot(y, q₂)Rot(z, q₃)', kw: 'nus 2017 xyz euler angles rot x rot y rot z atan2 two solutions sqrt3',
+  q: 'ᴬR<sub>B</sub> = Rot(x, q₁)Rot(y, q₂)Rot(z, q₃) = [0 −½ √3/2; √3/2 −√3/4 −¼; ½ ¾ √3/4]. Find (q₁, q₂, q₃).', given: '',
+  steps: ['Product: r₁₃ = s₂, r₂₃ = −s₁c₂, r₃₃ = c₁c₂, r₁₁ = c₂c₃, r₁₂ = −c₂s₃.', 's₂ = √3/2 ⇒ q₂ = 60° or 120° (c₂ = ±½).', 'q₁ = atan2(−r₂₃/c₂, r₃₃/c₂): c₂ = ½ → atan2(½, √3/2) = <b>30°</b>; c₂ = −½ → <b>−150°</b>.', 'q₃ = atan2(−r₁₂/c₂, r₁₁/c₂): c₂ = ½ → atan2(1, 0) = <b>90°</b>; c₂ = −½ → <b>−90°</b>.'],
+  ans: '(30°, 60°, 90°) and (−150°, 120°, −90°).', calc: [['eulerany', 'nb17q2', 'Angles of any sequence']], viz: X('eulerany', 'nb17q2') });
+PR.push({ id: 'pn14', src: NB + ': NUS Quiz 1.1 2014 Q1', figs: fig('nb14'), title: 'Block frame B (x along BC, y along BD), U seen from B, then three motions → E', kw: 'nus 2014 quiz 1.1 block frame b x along bc y along bd position of u in b rot z_u 60 trans bc 5 rot x_u 90 point e',
+  q: 'Coordinates in U: F(0,10,0), E(0,14,0), C(5,10,0), D(0,14,−2), G(5,10,−2), B(5,14,−2). Frame B is attached to the block with x<sub>B</sub> along BC and y<sub>B</sub> along BD. a) ᵁT<sub>B</sub>. b) The position of U in B. c) The block rotates 60° about Z<sub>U</sub>, translates 5 along BC, then rotates 90° about X<sub>U</sub>. Find ᵁP<sub>E</sub>.', given: '',
+  steps: ['x<sub>B</sub> = (C − B)/|C − B| = (0, −4, 2)/√20 = (0, −0.894, 0.447); y<sub>B</sub> = (D − B)/5 = (−1, 0, 0).', 'z<sub>B</sub> = x<sub>B</sub> × y<sub>B</sub> = <b>(0, −0.447, −0.894)</b>. The matrix in your notebook has (0, 0.447, −0.894) in the third column and −12 in the position column. Both are copying slips: the position is (5, 14, −2).', 'b) ᴮP<sub>U</sub> = −Rᵀp = <b>(13.416, 5, 4.472)</b>.', 'c) Rot(Z<sub>U</sub>) and Rot(X<sub>U</sub>) are fixed-frame motions (pre-multiply). “Along BC” is x<sub>B</sub> of the moved block (post-multiply by Trans(5, 0, 0)). So ᵁT<sub>B3</sub> = Rot(x, 90°)·Rot(z, 60°)·ᵁT<sub>B</sub>·Trans(5, 0, 0).', 'E moves with the block: E → (−12.124, 7, 0) → (−8.251, 4.764, 2.236) → <b>(−8.251, −2.236, 4.764)</b>.'],
+  ans: 'a) ᵁT<sub>B</sub> = [0 −1 0 5; −0.894 0 −0.447 14; 0.447 0 −0.894 −2]. b) (13.42, 5, 4.47). c) ᵁP<sub>E</sub> = (−8.25, −2.24, 4.76).',
+  calc: [['framept', 'nb14a', 'Frames from points'], ['bodymove', 'nb14c', 'Block motions']], viz: X('framept', 'nb14a') + X('bodymove', 'nb14c') });
+PR.push({ id: 'pn09', src: NB + ': NUS Quiz 2009', figs: fig('nb09'), title: 'Frame B from the figure, unit vector CD, rotate about x_B then slide along CD', kw: 'nus 2009 quiz frame b z_b y_b unit vector cd rotate about x_b 60 translate along itself 2 new d',
+  q: 'B(0,2,3), C(5,2,3), D(4,0,0) in A. z<sub>B</sub> is parallel to X<sub>A</sub> and y<sub>B</sub> points from B to the origin of A. Find ᴬP<sub>B</sub>, ᴬR<sub>B</sub>, ᴬT<sub>B</sub> and the unit vector from C to D. Then CD rotates 60° about x<sub>B</sub> (through B) and slides 2 m along itself from C towards D. Where is D now?', given: '',
+  steps: ['ᴬP<sub>B</sub> = (0, 2, 3); z<sub>B</sub> = (1, 0, 0); y<sub>B</sub> = −B/|B| = (0, −0.555, −0.832).', 'x<sub>B</sub> = y<sub>B</sub> × z<sub>B</sub> = <b>(0, −0.832, 0.555)</b>. This points up and to the right in the figure, as drawn. Your notebook wrote x<sub>B</sub> = z<sub>B</sub> × y<sub>B</sub>, which gives the opposite direction and a left-handed frame.', 'û<sub>CD</sub> = (D − C)/|D − C| = (−1, −2, −3)/√14 = <b>(−0.267, −0.535, −0.802)</b>.', 'Rotation about the line through B along x<sub>B</sub>: D = ᴬT<sub>B</sub> Rot(x, 60°) (ᴬT<sub>B</sub>)⁻¹ D → (5.123, 2.922, 4.382). C → (3.902, 3.611, 5.416).', 'Slide 2 along the new C→D: D → <b>(6.524, 2.130, 3.195)</b>.'],
+  ans: 'ᴬR<sub>B</sub> = [0 0 1; −0.832 −0.555 0; 0.555 −0.832 0]; û<sub>CD</sub> = (−0.267, −0.535, −0.802); new D = (6.52, 2.13, 3.20).',
+  calc: [['framept', 'nb09', 'Frames from points'], ['bodymove', 'nb09m', 'Rotate + slide']], viz: X('framept', 'nb09') + X('bodymove', 'nb09m') });
+PR.push({ id: 'pn13', src: NB + ': NUS Quiz 2013 Q1', figs: fig('nb13'), title: 'Frame E on a block corner: y_E up, z_E towards A', kw: 'nus 2013 quiz frame e block y_e z_e towards a 3 4 0.8 0.6',
+  q: 'E = (3, 4, 0) in A. y<sub>E</sub> is parallel to Z<sub>A</sub> and z<sub>E</sub> points from E to A. Find ᴬT<sub>E</sub>.', given: '',
+  steps: ['y<sub>E</sub> = (0, 0, 1); z<sub>E</sub> = (−3, −4, 0)/5 = (−0.6, −0.8, 0).', 'x<sub>E</sub> = y<sub>E</sub> × z<sub>E</sub> = (0.8, −0.6, 0). Your notebook gets the same.'],
+  ans: 'ᴬT<sub>E</sub> = [0.8 0 −0.6 3; −0.6 0 −0.8 4; 0 1 0 0; 0 0 0 1].', calc: [['framept', 'nb13', 'Frames from points']], viz: X('framept', 'nb13') });
+PR.push({ id: 'pnq2', src: NB + ': NUS Quiz 2 Q3', figs: fig('nbq2'), title: 'Planar R–P–R arm: full Jacobian and singular configurations', kw: 'nus quiz 2 planar rpr revolute prismatic jacobian singular q2 = 0 q3 = 90 det jjt minors',
+  q: 'Planar robot: joint 1 revolute at the origin, joint 2 a slider along the link (length q₂), joint 3 revolute, last link length h. Find the Jacobian of (x, y) and the singular configurations.', given: '',
+  steps: ['x = q₂c₁ + h c₁₃, y = q₂s₁ + h s₁₃ (c₁₃ = cos(q₁ + q₃)).', 'J = [−q₂s₁ − h s₁₃, c₁, −h s₁₃; q₂c₁ + h c₁₃, s₁, h c₁₃] (2 × 3).', 'The 2×2 minors are: columns 1, 2 → −q₂ − h c₃; columns 2, 3 → h c₃; columns 1, 3 → h q₂ s₃.', 'All are zero only when c₃ = 0 and q₂ = 0, so <b>q₂ = 0 and q₃ = ±90°</b>. Then the slider and joint 3 both move the hand in the same direction.', 'The calculator builds this robot by DH with h = 1 and shows those two points on the (q₂, q₃) map.'],
+  ans: 'Singular only at q₂ = 0 with q₃ = ±90° (det JJᵀ = 0).', calc: [['dhbt', 'nbq2', 'DH + task Jacobian + singularity map']], viz: X('dhbt', 'nbq2') });
+PR.push({ id: 'pn13q1', src: NB + ': NUS Quiz 2 2013 Q1', figs: fig('nb13q1'), title: '3R arm: DH table, base frame and tool frame → ᵁT_T(q)', kw: 'nus 2013 quiz 2 dh table 3 revolute base frame tool frame u t0 3tt',
+  q: 'Three revolute joints. At the zero configuration all links lie in the Y<sub>U</sub>Z<sub>U</sub> plane. Attach frames by DH and give ᵁT<sub>T</sub> as a function of (q₁, q₂, q₃).', given: '',
+  steps: ['NUS DH table (θ, r, d, α): (q₁, 0, 2, −90°), (q₂, 1, 3, 0), (q₃, 1, 4, 0). In course notation, r = d (offset) and d = a (length).', 'Base frame ᵁT₀ = [0 0 1 0; 1 0 0 0; 0 1 0 2]. Tool frame ³T<sub>T</sub> = [0 0 1 1; 0 −1 0 0; 1 0 0 −3].', 'ᵁT<sub>T</sub> = ᵁT₀ ⁰T₁ ¹T₂ ²T₃ ³T<sub>T</sub>.', 'At q = 0: E = (0, 9, 4) and the tool point T = (0, 10, 1). This matches the figure (2 + 3 + 4 along Y, then 1 further and 3 down).'],
+  ans: 'ᵁT<sub>T</sub>(q) = ᵁT₀·A₁(q₁)·A₂(q₂)·A₃(q₃)·³T<sub>T</sub>. Change q in the calculator to see it move.', calc: [['dhbt', 'nb13q1', 'DH with base and tool']], viz: X('dhbt', 'nb13q1') });
+PR.push({ id: 'pn13q3', src: NB + ': NUS Quiz 2 2013 Q3', figs: fig('nb13q3'), title: 'R + P arm (fixed 2 + slider q₂): full Jacobian', kw: 'nus 2013 quiz 2 revolute prismatic jacobian 2 + q2 z0 cross',
+  q: 'A revolute joint q₁ at the origin and a slider: the hand is at distance 2 + q₂ along the link. Find the full Jacobian of E in U.', given: '',
+  steps: ['J₁ = [z₀ × (p<sub>E</sub> − p₀); z₀] with p<sub>E</sub> = (2 + q₂)(c₁, s₁, 0), so the linear part is (−(2 + q₂)s₁, (2 + q₂)c₁, 0).', 'J₂ = [z₁; 0] with z₁ = (c₁, s₁, 0) (prismatic joint).', 'Full 6×2: J = [−(2+q₂)s₁, c₁; (2+q₂)c₁, s₁; 0, 0; 0, 0; 0, 0; 1, 0].', 'det of the (x, y) part = −(2 + q₂). This is never zero for a real slider (q₂ ≥ 0).'],
+  ans: 'J = [−(2+q₂)s₁ c₁; (2+q₂)c₁ s₁; 0 0; 0 0; 0 0; 1 0].', trap: 'The fixed 2 counts in the lever arm, so it is 2 + q₂ and not q₂.', calc: [['dhbt', 'nb13q3', 'DH + Jacobian']], viz: X('dhbt', 'nb13q3') });
+
 PR.forEach(p => { if (p.viz) p.ans += p.viz; });
 G.GUIDE = G.GUIDE || {};
 G.GUIDE.extra = { title: 'Extra practice (NUS & dynamics)', sections: S, problems: PR, lead: 'Extra problems from the NUS ME4245 quizzes, the NUS dynamics examples and exercise sheets and your Mech & Control notebook, limited to what DTU 34753 covers. Each problem has its figure, a worked solution, a live visual and a link to a calculator preloaded with its numbers.', ph: 'Filter: e.g. “block”, “singular”, “lagrange”, “2024”, “quintic”…' };
@@ -737,7 +895,11 @@ if (G.FINDER) {
   G.FINDER.push({ src: 'Dynamics examples & exercise sheets (extra practice)', items: [
     ['Ex. Q1', 'RR arm: K and P at a state', 'lagr', 'xdq1', 'part'], ['Ex. Q2', 'Inertia matrix from K', 'lagr', 'xdq2', 'ok'], ['Ex. Q3', 'Christoffel symbols from H(q)', 'lagr', 'xdq3', 'ok'], ['Ex. Q4', 'Brick spinning about a diagonal', 'rigidke', 'xbrick', 'part'], ['Ex. Q5', 'Rod pivoted at one end', 'lagr', 'xrod', 'ok'], ['Ex. Q6', 'Computed-torque design', 'ctdesign', 'xdqc6', 'ok'],
     ['Sheet Q1', 'RR arm equations of motion', 'lagr', 'xed1', 'ok'], ['Sheet Q2', 'RT robot model and mass ellipse', 'lagr', 'xed2', 'ok'], ['Sheet Q3', '2R mass matrix meaning', 'lagr', 'xed3', 'concept'], ['Fu example', 'Two thin rods, Lagrange–Euler', 'lagr', 'xfu', 'ok']] });
+  G.FINDER.push({ src: 'Mech & Control notebook (extra practice)', items: [
+    ['2017 Q1.1 a–b', 'Frame E from points, F in E', 'framept', 'nb17a', 'ok'], ['2017 Q1.1 c', 'Body motions with B and E attached', 'bodymove', 'nb17c', 'ok'], ['2017 Q1.1 Q2', 'Angles of Rot(x)Rot(y)Rot(z)', 'eulerany', 'nb17q2', 'ok'],
+    ['2014 Q1.1 a–b', 'Block frame B, U seen from B', 'framept', 'nb14a', 'ok'], ['2014 Q1.1 c', 'Three block motions → E', 'bodymove', 'nb14c', 'ok'], ['Quiz 2009', 'Frame B, unit vector CD', 'framept', 'nb09', 'ok'], ['Quiz 2009 Q5', 'Rotate about x_B, slide along CD', 'bodymove', 'nb09m', 'ok'],
+    ['Quiz 2013 Q1', 'Frame E on a block', 'framept', 'nb13', 'ok'], ['Quiz 2 Q3', 'Planar R–P–R Jacobian, singularities', 'dhbt', 'nbq2', 'ok'], ['Quiz 2 2013 Q1', '3R arm DH + base/tool', 'dhbt', 'nb13q1', 'ok'], ['Quiz 2 2013 Q3', 'R + P Jacobian', 'dhbt', 'nb13q3', 'ok']] });
 }
 
-G.EXTRA = { defs, bodyMotion, parseBodyOps, solveSeq, jacq, parseDHq, lagModel, trajFn };
+G.EXTRA = { parseFrames, defs, bodyMotion, parseBodyOps, solveSeq, jacq, parseDHq, lagModel, trajFn };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
