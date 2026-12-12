@@ -7,7 +7,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 UI.esc = esc;
 
 /* ---------- output builder ---------- */
-UI.Out = function () { this.parts = []; this.plots = []; this.dp = 4; };
+UI.Out = function () { this.parts = []; this.plots = []; this.after = []; this.dp = 4; };
 UI.Out.prototype = {
   h(html) { this.parts.push(html); return this; },
   p(html) { return this.h('<p>' + html + '</p>'); },
@@ -16,19 +16,47 @@ UI.Out.prototype = {
   answer(html) { return this.h('<div class="answer">' + html + '</div>'); },
   warn(html) { return this.h('<div class="warn">' + html + '</div>'); },
   note(html) { return this.h('<div class="note">' + html + '</div>'); },
-  mat(M, label, dp) { return this.h(UI.matHTML(M, label, dp == null ? this.dp : dp)); },
+  mat(M, label, dp, opt) { return this.h(UI.matHTML(M, label, dp == null ? this.dp : dp, opt)); },
+  eq(items, dp) { return this.h(UI.eqHTML(items, dp == null ? this.dp : dp)); },
+  /* deferred visual: fn(el, ctx) runs in the browser after the output is in the page */
+  viz(fn, cls) { const id = 'vz' + Math.random().toString(36).slice(2, 9); this.after.push({ id, fn }); return this.h('<div class="viz ' + (cls || '') + '" id="' + id + '"></div>'); },
+  vizRow(list) { const ids = list.map(() => 'vz' + Math.random().toString(36).slice(2, 9)); list.forEach((x, i) => this.after.push({ id: ids[i], fn: x.fn || x })); return this.h('<div class="vrow">' + ids.map((id, i) => '<div class="viz ' + (list[i].cls || '') + '" id="' + id + '"></div>').join('') + '</div>'); },
   mats(list) { return this.h('<div class="mats">' + list.map(([M, l]) => UI.matHTML(M, l, this.dp)).join('') + '</div>'); },
   steps(list) { return this.h('<ol class="steps">' + list.map(s => '<li>' + s + '</li>').join('') + '</ol>'); },
   details(summary, html, open) { return this.h('<details class="sub"' + (open ? ' open' : '') + '><summary>' + summary + '</summary>' + html + '</details>'); },
   plot(series, opts) { const id = 'pl' + Math.random().toString(36).slice(2, 9); this.plots.push({ id, series, opts: opts || {} }); return this.h('<canvas class="plot" id="' + id + '" width="640" height="260"></canvas>'); },
   html() { return this.parts.join('\n'); }
 };
-UI.matHTML = function (M, label, dp) {
-  dp = dp == null ? 4 : dp;
+/* matrix: opt = { rl: row labels, cl: column labels, hi: ['i,j',..] highlighted cells, plain: no homogeneous tint } */
+UI.matHTML = function (M, label, dp, opt) {
+  dp = dp == null ? 4 : dp; opt = opt || {};
+  if (!Array.isArray(M)) M = [[M]];
   if (!Array.isArray(M[0])) M = M.map(x => [x]);
-  const cell = x => typeof x === 'string' ? x : (x && x.re !== undefined ? RB.fc([x.re, x.im], dp) : f(x, dp));
-  return '<span class="matwrap">' + (label ? '<span class="mlabel">' + label + ' =</span>' : '') +
-    '<table class="mat">' + M.map(r => '<tr>' + r.map(x => '<td>' + cell(x) + '</td>').join('') + '</tr>').join('') + '</table></span>';
+  const cell = x => x == null ? '?' : typeof x === 'string' ? x : (x && x.re !== undefined ? RB.fc([x.re, x.im], dp) : f(x, dp));
+  const n = M.length, m = M[0].length;
+  const isH = !opt.plain && n === 4 && m === 4 && [0, 0, 0, 1].every((v, j) => String(M[3][j]).trim() === String(v));
+  const hi = new Set(opt.hi || []);
+  const AX = ['x', 'y', 'z'];
+  const tip = (i, j) => isH ? (i === 3 ? 'homogeneous row' : j < 3 ? AX[j] + '-axis of the new frame, ' + AX[i] + ' component (in the old frame)' : 'origin of the new frame, ' + AX[i] + ' component') : '';
+  let h = '<table class="mat2">';
+  if (opt.cl) h += '<tr class="cl">' + (opt.rl ? '<td></td>' : '') + opt.cl.map(c => '<td>' + c + '</td>').join('') + '</tr>';
+  M.forEach((r, i) => {
+    h += '<tr>' + (opt.rl ? '<td class="rl">' + (opt.rl[i] || '') + '</td>' : '') + r.map((x, j) => {
+      const c = ['d'];
+      if (j === 0) c.push('bl'); if (j === m - 1) c.push('br'); if (i === 0) c.push('bt'); if (i === n - 1) c.push('bb');
+      if (isH) c.push(i === 3 ? 'hr' : j < 3 ? 'hR' : 'hp');
+      if (hi.has(i + ',' + j)) c.push('hi');
+      if (x == null || x === '?') c.push('unk');
+      const t = tip(i, j);
+      return '<td class="' + c.join(' ') + '"' + (t ? ' title="' + t + '"' : '') + '>' + cell(x) + '</td>';
+    }).join('') + '</tr>';
+  });
+  h += '</table>';
+  return '<span class="matwrap">' + (label ? '<span class="mlabel">' + label + ' =</span>' : '') + h + '</span>';
+};
+/* a product / equation rendered as a row: items are [M, label] pairs or operator strings */
+UI.eqHTML = function (items, dp, opt) {
+  return '<div class="eqrow">' + items.map(it => typeof it === 'string' ? '<span class="eqop">' + it + '</span>' : '<span class="eqm">' + (it[2] && it[2].top ? '<span class="eqtop">' + it[2].top + '</span>' : '') + UI.matHTML(it[0], '', dp, it[2] || opt) + (it[1] ? '<span class="eqlab">' + it[1] + '</span>' : '') + '</span>').join('') + '</div>';
 };
 UI.vecHTML = (v, dp) => '(' + v.map(x => f(x, dp)).join(', ') + ')';
 UI.tfHTML = function (A, name) {
@@ -59,14 +87,21 @@ UI.drawPlot = function (cv, series, opts) {
   ticks(y0, y1, 6).forEach(v => { ctx.beginPath(); ctx.moveTo(L, Y(v)); ctx.lineTo(W - R, Y(v)); ctx.stroke(); ctx.textAlign = 'right'; ctx.fillText(f(v, 3), L - 5, Y(v) + 4); });
   ctx.strokeStyle = '#5b6f8f'; ctx.beginPath(); ctx.moveTo(L, Y(0)); ctx.lineTo(W - R, Y(0)); ctx.stroke();
   if (opts.xlabel) { ctx.textAlign = 'center'; ctx.fillText(opts.xlabel, (L + W - R) / 2, H - 4); }
+  if (opts.ylabel) { ctx.save(); ctx.translate(11, (T + H - B) / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'center'; ctx.fillText(opts.ylabel, 0, 0); ctx.restore(); }
+  if (opts.bands) opts.bands.forEach((b, i) => { ctx.fillStyle = i % 2 ? 'rgba(62,166,255,0.05)' : 'rgba(255,209,102,0.05)'; ctx.fillRect(X(Math.max(x0, b[0])), T, X(Math.min(x1, b[1])) - X(Math.max(x0, b[0])), H - T - B); if (b[2]) { ctx.fillStyle = '#6f83a1'; ctx.textAlign = 'center'; ctx.fillText(b[2], (X(Math.max(x0, b[0])) + X(Math.min(x1, b[1]))) / 2, H - B - 4); } });
+  if (opts.marks) opts.marks.forEach(m => { const xm = Array.isArray(m) ? m[0] : m; if (xm < x0 || xm > x1) return; ctx.strokeStyle = '#4a5f80'; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(X(xm), T); ctx.lineTo(X(xm), H - B); ctx.stroke(); ctx.setLineDash([]); if (Array.isArray(m) && m[1]) { ctx.fillStyle = '#93a5bf'; ctx.textAlign = 'center'; ctx.fillText(m[1], X(xm), T + 10); } });
+  if (opts.hlines) opts.hlines.forEach(([yv, lab, col]) => { if (yv < y0 || yv > y1) return; ctx.strokeStyle = col || '#4a5f80'; ctx.setLineDash([2, 4]); ctx.beginPath(); ctx.moveTo(L, Y(yv)); ctx.lineTo(W - R, Y(yv)); ctx.stroke(); ctx.setLineDash([]); if (lab) { ctx.fillStyle = col || '#93a5bf'; ctx.textAlign = 'right'; ctx.fillText(lab, W - R - 4, Y(yv) - 4); } });
   let lx = L + 6;
   series.forEach((s, i) => {
     const col = s.color || COLORS[i % COLORS.length];
     ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.setLineDash(s.dash ? [5, 4] : []); ctx.beginPath();
     let first = true; for (const p of s.pts) { if (!isFinite(p[1])) { first = true; continue; } const px = X(p[0]), py = Y(Math.max(y0 - 10 * (y1 - y0), Math.min(y1 + 10 * (y1 - y0), p[1]))); if (first) { ctx.moveTo(px, py); first = false; } else ctx.lineTo(px, py); }
     ctx.stroke(); ctx.setLineDash([]);
+    if (s.dots) s.dots.forEach(p => { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(X(p[0]), Y(p[1]), 4, 0, 7); ctx.fill(); if (p[2]) { ctx.fillStyle = '#e2eaf6'; ctx.textAlign = 'left'; ctx.fillText(p[2], X(p[0]) + 6, Y(p[1]) - 6); } });
     ctx.fillStyle = col; ctx.fillRect(lx, 7, 14, 3); ctx.fillStyle = '#e2eaf6'; ctx.textAlign = 'left'; ctx.fillText(s.name || '', lx + 18, 12); lx += 26 + ctx.measureText(s.name || '').width + 10;
   });
+  if (opts.cursor != null && opts.cursor >= x0 && opts.cursor <= x1) { ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(X(opts.cursor), T); ctx.lineTo(X(opts.cursor), H - B); ctx.stroke(); }
+  return { X, Y, x0, x1, y0, y1 };
 };
 
 /* ---------- matrix expression language (Matlab-like) ---------- */

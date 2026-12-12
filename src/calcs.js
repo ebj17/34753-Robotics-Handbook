@@ -6,7 +6,26 @@ const CALCS = [];
 const add = c => CALCS.push(c);
 const M = UI.matHTML;
 const deg = x => f(x, 3) + '°';
-const SQ = s => s.replace(/<\/?sup>/g, m => m); // placeholder
+const VZ = G.VZ, COL = VZ.COL, v3 = VZ.v3;
+const AXV = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
+const QI3 = [['I3', '3×3 identity'], ['I4', '4×4 identity']];
+const RL6 = ['v<sub>x</sub>', 'v<sub>y</sub>', 'v<sub>z</sub>', 'ω<sub>x</sub>', 'ω<sub>y</sub>', 'ω<sub>z</sub>'];
+const H4 = ['x', 'y', 'z', 'o'];
+/* frames for a list of elementary operations applied one by one (for the 3D step view) */
+function opFrames(steps, S0) {
+  const S = S0 || RB.eye(4); const fr = [{ H: S, label: '0', desc: 'Start: ' + (S0 ? 'the start frame S.' : 'the base frame (identity).') }];
+  steps.forEach((st, i) => {
+    const prev = fr[fr.length - 1].H, H = RB.mul(S, st.H), op = st.op;
+    const ref = op.ref === 'world' ? S : prev; const e = op.kind === 'axis' ? RB.unit(op.k) : AXV[op.axis];
+    const dir = RB.mul(RB.Rof(ref), e), p = RB.pof(ref);
+    const name = op.kind === 'trans' ? 'T' : 'R';
+    const fx = { H, label: String(i + 1), desc: '<b>Step ' + (i + 1) + ':</b> ' + opName(op) + '. Faint frames are the earlier steps.' };
+    if (op.kind === 'trans') fx.trans = { a: RB.pof(prev), b: RB.pof(H), text: name + '<sub>' + op.axis + '</sub> ' + f(op.value) };
+    else fx.axis = { p: op.ref === 'world' ? p : RB.pof(prev), dir, ax: op.kind === 'axis' ? null : op.axis, text: (op.ref === 'world' ? 'world ' : 'current ') + (op.kind === 'axis' ? 'k' : op.axis), ang: op.value, angLabel: f(op.value) + '°' };
+    fr.push(fx);
+  });
+  return fr;
+}
 
 /* parse operation lines like "Rx 60 current", "Ty 50 world", "rot z 30 fixed", "R [1,1,0] 45 current" */
 function parseOps(src) {
@@ -42,8 +61,8 @@ add({
   id: 'compose', topic: 'rot', title: 'Compose rotations and translations (world vs current axes)',
   desc: 'One operation per line: <code>Rx 60 current</code>, <code>Ty 50 world</code>, <code>R [1,1,0] 45 world</code> (rotation about an arbitrary axis). Angles in degrees (expressions such as <code>180/4</code> or <code>asind(0.6)</code> work). World/fixed/global ⇒ pre-multiply; current/local/moving ⇒ post-multiply.',
   inputs: [
-    { id: 'ops', label: 'Operations (in the order they are performed)', type: 'area', rows: 5, def: 'Rz 30 world\nRx 60 world\nRy 90 world' },
-    { id: 'start', label: 'Start from (optional 3×3 or 4×4, empty = identity)', type: 'area', rows: 2, def: '' },
+    { id: 'ops', label: 'Operations, in the order they are performed (orange = about a world axis, purple = about the current axis)', type: 'area', ed: 'ops', rows: 5, def: 'Rz 30 world\nRx 60 world\nRy 90 world' },
+    { id: 'start', label: 'Start from (optional 3×3 or 4×4, empty = identity)', type: 'area', ed: 'mat', quick: QI3, rows: 2, def: '' },
     { id: 'pt', label: 'Optional point to map, p₁ in the new frame (x y z)', type: 'text', def: '' }
   ],
   presets: [
@@ -69,7 +88,13 @@ add({
     o.mats([[Hf, 'H'], [RB.Rof(Hf), 'R']]);
     o.kv([['Column 1 (x-axis)', UI.vecHTML(RB.Rof(Hf).map(r => r[0]))], ['Column 2 (y-axis)', UI.vecHTML(RB.Rof(Hf).map(r => r[1]))], ['Column 3 (z-axis)', UI.vecHTML(RB.Rof(Hf).map(r => r[2]))], ['Column 4 (origin)', UI.vecHTML(RB.pof(Hf))]]);
     if (S) o.note('With a start matrix S, the result is S·H: the listed operations build the relative transform (e.g. R₂¹) and S (e.g. R₁⁰) is put in front. “World” operations in the list are therefore about the axes of the start frame.');
-    if (v.raw('pt').trim()) { const p = RB.vec(v.raw('pt')); o.p('Point mapped to the base frame: p₀ = H·p₁ = ' + UI.vecHTML(RB.mul(Hf, [...p, 1]).slice(0, 3))); }
+    const fac = []; steps.forEach(st => { const it = [st.E, opSym(st.op), { top: st.op.ref === 'world' ? 'world: left' : 'current: right' }]; if (st.op.ref === 'world') fac.unshift(it); else fac.push(it); });
+    if (S) fac.unshift([S, 'S (start)']);
+    const eqi = []; fac.forEach((x, i) => { if (i) eqi.push('·'); eqi.push(x); }); eqi.push('='); eqi.push([Hf, 'H', { cl: H4 }]);
+    o.title('The product in multiplication order'); o.eq(eqi, 3);
+    let pt = null; if (v.raw('pt').trim()) { pt = RB.vec(v.raw('pt')); o.p('Point mapped to the base frame: p₀ = H·p₁ = ' + UI.vecHTML(RB.mul(Hf, [...pt, 1]).slice(0, 3))); }
+    const frs = opFrames(steps, S);
+    o.viz((el, ctx) => VZ.stepScene(el, ctx.key, frs, { point: pt ? { p: pt, label: 'p' } : null }));
     o.details('Step-by-step matrices', '<ol class="steps">' + list.map(x => '<li>' + x + '</li>').join('') + '</ol>');
   }
 });
@@ -79,7 +104,7 @@ add({
   desc: 'RPY convention of the course: R = R<sub>z,φ</sub> R<sub>y,θ</sub> R<sub>x,ψ</sub> (yaw φ about z, pitch θ about y, roll ψ about x). Euler ZYZ: R = R<sub>z,φ</sub> R<sub>y,θ</sub> R<sub>z,ψ</sub>.',
   inputs: [
     { id: 'mode', label: 'Direction', type: 'select', opts: [['R2a', 'Matrix → angles'], ['rpy2R', 'RPY (φ, θ, ψ) → matrix'], ['zyz2R', 'ZYZ (φ, θ, ψ) → matrix'], ['aa2R', 'Axis k & angle θ → matrix']], def: 'R2a' },
-    { id: 'R', label: 'Rotation matrix (3×3, or 4×4 homogeneous)', type: 'area', rows: 3, def: '0.433 0.75 0.5\n0.25 0.433 -0.866\n-0.866 0.5 0' },
+    { id: 'R', label: 'Rotation matrix (3×3, or 4×4 homogeneous)', type: 'area', ed: 'mat', optional: false, quick: [['I3', '3×3 identity']], rows: 3, def: '0.433 0.75 0.5\n0.25 0.433 -0.866\n-0.866 0.5 0' },
     { id: 'ang', label: 'Angles φ θ ψ in degrees (or k_x k_y k_z θ for axis-angle)', type: 'text', def: '30 45 60' }
   ],
   presets: [
@@ -105,23 +130,43 @@ add({
       const aa = RB.axisAngleFromR(R);
       o.title('Axis-angle');
       o.kv([['θ = acos((trace R − 1)/2)', deg(aa.theta)], ['k = (r₃₂−r₂₃, r₁₃−r₃₁, r₂₁−r₁₂)/(2 sin θ)', aa.note || UI.vecHTML(aa.k)]]);
+      const dec = [];
+      if (!r.singular) { const s1 = r.sols[0]; dec.push(['RPY', [['z', s1.phi, 'φ'], ['y', s1.theta, 'θ'], ['x', s1.psi, 'ψ']]]); }
+      if (!z.singular) { const s1 = z.sols[0]; dec.push(['ZYZ', [['z', s1.phi, 'φ'], ['y', s1.theta, 'θ'], ['z', s1.psi, 'ψ']]]); }
+      if (!aa.note) dec.push(['axis-angle', [['k', aa.theta, 'θ', aa.k]]]);
+      o.title('See it: the same R built step by step');
+      o.viz((el, ctx) => eulerViz(el, ctx, dec));
     } else {
       const a = RB.vec(v.raw('ang'));
       let R;
       if (mode === 'rpy2R') { R = RB.Rrpy(a[0], a[1], a[2]); o.p('R = R<sub>z,' + f(a[0]) + '°</sub> R<sub>y,' + f(a[1]) + '°</sub> R<sub>x,' + f(a[2]) + '°</sub>'); }
       else if (mode === 'zyz2R') { R = RB.Rzyz(a[0], a[1], a[2]); o.p('R = R<sub>z,' + f(a[0]) + '°</sub> R<sub>y,' + f(a[1]) + '°</sub> R<sub>z,' + f(a[2]) + '°</sub>'); }
       else { if (a.length < 4) throw new Error('give k_x k_y k_z θ'); R = RB.rodrigues(a.slice(0, 3), a[3]); o.p('Rodrigues: R = I + sin θ S(k) + (1 − cos θ) S(k)²'); }
-      o.mat(R, 'R');
+      o.mat(R, 'R', null, { cl: ['x', 'y', 'z'] });
+      const dec = mode === 'aa2R' ? [['axis-angle', [['k', a[3], 'θ', a.slice(0, 3)]]]] : [[mode === 'rpy2R' ? 'RPY' : 'ZYZ', [['z', a[0], 'φ'], ['y', a[1], 'θ'], [mode === 'rpy2R' ? 'x' : 'z', a[2], 'ψ']]]];
+      o.viz((el, ctx) => eulerViz(el, ctx, dec));
     }
   }
 });
+/* step view of an angle decomposition; every rotation is about the current axis (post-multiplied) */
+function eulerViz(el, ctx, dec) {
+  const st = VZ.state('dec:' + ctx.key, { i: 0 }); if (st.i >= dec.length) st.i = 0;
+  el.innerHTML = '<div class="solbtns"><span class="mute small">Decomposition:</span>' + dec.map((d, i) => '<button data-i="' + i + '" class="' + (i === st.i ? 'on' : '') + '">' + d[0] + '</button>').join('') + '</div><div class="sv3"></div>';
+  el.querySelector('.solbtns').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { st.i = +b.dataset.i; eulerViz(el, ctx, dec); } });
+  const [name, rots] = dec[st.i];
+  const ops = rots.map(([ax, ang, sym, k]) => ax === 'k' ? { kind: 'axis', k, value: ang, ref: 'current' } : { kind: 'rot', axis: ax, value: ang, ref: 'current' });
+  const fr = opFrames(RB.compose(ops).steps);
+  fr.forEach((F, i) => { if (i) F.desc = '<b>' + name + ' step ' + i + ':</b> rotate ' + f(rots[i - 1][1], 4) + '° (' + rots[i - 1][2] + ') about the ' + (rots[i - 1][0] === 'k' ? 'axis k = ' + UI.vecHTML(rots[i - 1][3], 3) : 'current ' + rots[i - 1][0] + '-axis') + '. The last frame is R.'; });
+  VZ.stepScene(el.querySelector('.sv3'), ctx.key + ':' + name, fr, { size: 1 });
+}
 
 add({
   id: 'frames', topic: 'rot', title: 'Frames by observation (axes and origin read from a figure, symbols allowed)',
   desc: 'One transform per line: <code>name | x-axis | y-axis | z-axis | origin</code>. Axes are written in the <i>previous</i> frame, e.g. <code>-z</code>, <code>y</code>, <code>0.6y-0.8z</code> or <code>[0,0.6,-0.8]</code>. The origin may contain symbols (<code>c+e, a-d, 0</code>). Then list products/inverses to evaluate, e.g. <code>A01*A12</code> or <code>inv(A12*A23*A34)</code>.',
   inputs: [
-    { id: 'defs', label: 'Transforms', type: 'area', rows: 6, def: 'A01 | -x | -z | -y | 0, c+e, a-d\nA12 | z | -x | -y | b, a-d, 0' },
-    { id: 'eval', label: 'Evaluate (one per line)', type: 'area', rows: 2, def: 'A01*A12' }
+    { id: 'defs', label: 'Transforms (axes of the new frame written in the previous frame)', type: 'area', ed: 'rows', sep: '|', cols: [{ h: 'name', w: 60 }, { h: 'x-axis', w: 100, tip: 'new x written in old axes, e.g. -z or 0.6x-0.8y' }, { h: 'y-axis', w: 100 }, { h: 'z-axis', w: 100 }, { h: 'origin (x, y, z)', w: 150 }], newRow: ['A', 'x', 'y', 'z', '0, 0, 0'], addLabel: 'frame', rows: 6, def: 'A01 | -x | -z | -y | 0, c+e, a-d\nA12 | z | -x | -y | b, a-d, 0' },
+    { id: 'eval', label: 'Evaluate (one per line)', type: 'area', rows: 2, def: 'A01*A12' },
+    { id: 'sym', label: 'Numbers for the 3D sketch only (e.g. a=3, b=1); default a=3 b=1 c=2 d=1 e=1.5, others 1', type: 'text', def: '' }
   ],
   presets: [
     { id: 'wk2p5', name: 'Week 2 P5 (frames 0…5 with a, b, c, d, e)', vals: { defs: 'A01 | -x | -z | -y | 0, c+e, a-d\nA12 | z | -x | -y | b, a-d, 0\nA23 | -z | y | x | e, 0, a\nA34 | y | -z | -x | d, 0, c\nA45 | y | -z | -x | b, 0, d', eval: 'A01*A12*A23*A34*A45' }, expect: 'A05 = [0 0 −1 0; 1 0 0 0; 0 −1 0 a]' },
@@ -141,11 +186,19 @@ add({
       if (p.length !== 3) throw new Error(parts[0] + ': origin needs 3 components');
       env[parts[0]] = { R, p };
     }
-    const show = (H, name) => {
-      const rows = [0, 1, 2].map(i => [...H.R[i].map(x => f(x)), Af.str(H.p[i])]); rows.push(['0', '0', '0', '1']);
-      return M(rows, name);
-    };
+    const rowsOf = H => { const rows = [0, 1, 2].map(i => [...H.R[i].map(x => f(x)), Af.str(H.p[i])]); rows.push(['0', '0', '0', '1']); return rows; };
+    const show = (H, name) => M(rowsOf(H), name, null, { cl: H4 });
     o.h('<div class="mats">' + Object.keys(env).map(k => show(env[k], k)).join('') + '</div>');
+    // numeric sketch: chain the transforms in the order listed
+    const symv = {}; v.raw('sym').split(/[,;\s]+/).forEach(t => { const m = /^([A-Za-z_]\w*)=(.+)$/.exec(t.trim()); if (m) symv[m[1]] = RB.num(m[2]); });
+    const used = new Set(); Object.values(env).forEach(E => E.p.forEach(a => Object.keys(a).forEach(k => k && used.add(k))));
+    const SD = { a: 3, b: 1, c: 2, d: 1, e: 1.5 }; const sv = k => symv[k] != null ? symv[k] : (SD[k] || 1);
+    const num = a => Object.keys(a).reduce((acc, k) => acc + a[k] * (k === '' ? 1 : sv(k)), 0);
+    const names = Object.keys(env); let Hc = RB.eye(4); const first = (/^[A-Za-z]+(\d)\d$/.exec(names[0] || '') || [])[1] || '0';
+    const frs = [{ H: Hc, label: first, desc: 'Frame ' + first + ' (reference of the first transform).' }];
+    names.forEach(nm => { const E = env[nm]; Hc = RB.mul(Hc, RB.H(E.R, E.p.map(num))); const lab = (/(\d)$/.exec(nm) || [])[1] || nm; frs.push({ H: Hc, label: lab, desc: '<b>' + UI.esc(nm) + '</b>: frame ' + lab + ' drawn from its x, y, z columns and origin.' }); });
+    o.title('3D sketch of the chain ' + names.join(' · ') + (used.size ? ' <span class="mute small">(symbols: ' + [...used].sort().map(k => k + ' = ' + f(sv(k))).join(', ') + ')</span>' : ''));
+    o.viz((el, ctx) => VZ.stepScene(el, ctx.key, frs, { all: true, stepWord: 'frame', size: Math.max(0.35, ...frs.map(F => Math.hypot(...RB.pof(F.H)))) * 0.3 }));
     const evalExpr = (s) => {
       s = s.trim();
       const m = /^inv\((.*)\)$/.exec(s); if (m) return Af.Hinv(evalExpr(m[1]));
@@ -159,7 +212,9 @@ add({
     for (const l of v.raw('eval').split('\n').map(x => x.trim()).filter(x => x)) {
       const H = evalExpr(l);
       o.title(UI.esc(l));
-      o.h(show(H, UI.esc(l)));
+      const mInv = /^inv\((.*)\)$/.exec(l); const inner = (mInv ? mInv[1] : l).split('*').map(x => x.trim());
+      if (inner.length > 1 || mInv) { const it = []; if (mInv) it.push('('); inner.forEach((nm, i) => { if (i) it.push('·'); it.push(env[nm] ? [rowsOf(env[nm]), UI.esc(nm)] : [rowsOf(evalExpr(nm)), UI.esc(nm)]); }); if (mInv) it.push(')⁻¹'); it.push('='); it.push([rowsOf(H), UI.esc(l), { cl: H4 }]); o.eq(it); }
+      else o.h(show(H, UI.esc(l)));
       o.kv([['x-axis (col 1)', UI.vecHTML(H.R.map(r => r[0]))], ['y-axis (col 2)', UI.vecHTML(H.R.map(r => r[1]))], ['z-axis (col 3)', UI.vecHTML(H.R.map(r => r[2]))], ['origin (col 4)', '(' + H.p.map(Af.str).join(', ') + ')']]);
     }
     o.note('Reading rule: column j of R<sub>i</sub><sup>i−1</sup> is the j-th axis of frame i written in frame i−1; column 4 is the origin of frame i seen from frame i−1. Inverse: [Rᵀ, −Rᵀo].');
@@ -176,16 +231,90 @@ add({
     { id: 'm4', name: 'Exam 2020 P4.3 stereo: P in base frame', vals: { src: 'z = 0.1/(0.05/1 - (-0.05)/1)\nPc1 = [0.05*z/1; 0; z; 1]\nTc1B = [1 0 0 0.4; 0 -1 0 0.2; 0 0 -1 1; 0 0 0 1]\nPB = Tc1B*Pc1' }, expect: 'z = 1, P_B = (0.45, 0.2, 0)' }
   ],
   run(v, o) {
-    for (const r of UI.mscript(v.raw('src'))) {
+    const res = UI.mscript(v.raw('src')); const env = {};
+    for (const r of res) {
       if (r.error) { o.warn('<code>' + UI.esc(r.src) + '</code>: ' + UI.esc(r.error)); continue; }
+      env[r.name] = r.value;
       if (Array.isArray(r.value)) o.mat(r.value, r.name);
       else o.p('<b>' + r.name + '</b> = ' + f(r.value, 6));
+    }
+    const mats = Object.keys(env).filter(k => Array.isArray(env[k]) && k !== 'ans');
+    if (!mats.length) return;
+    o.title('Product builder <span class="mute small">click a matrix to append it; ⁻¹ / ᵀ / ✕ on each factor</span>');
+    o.viz((el, ctx) => matChain(el, ctx, env, mats));
+    const isH = M => M.length === 4 && M[0].length === 4 && Math.abs(M[3][3] - 1) < 1e-9 && Math.abs(M[3][0]) + Math.abs(M[3][1]) + Math.abs(M[3][2]) < 1e-9;
+    const Hs = mats.filter(k => isH(env[k])), Ps = mats.filter(k => { const M = env[k]; return (M.length === 3 || M.length === 4) && M[0].length === 1; });
+    if (Hs.length || Ps.length) {
+      o.title('3D: every homogeneous matrix drawn as a frame seen from the base, every 3/4-vector as a point');
+      o.viz((el, ctx) => VZ.scene(el, ctx.key, S => {
+        S.frame(RB.eye(4), '0', { rel: 0.25, alpha: 0.6 }); S.ground();
+        Hs.forEach((k, i) => { S.frame(env[k], '', { rel: 0.2, name: k, ncolor: VZ.PAL[i % 8] }); S.line([0, 0, 0], RB.pof(env[k]), { color: VZ.PAL[i % 8], w: 1, dash: true, alpha: 0.6 }); });
+        Ps.forEach((k, i) => { const p = env[k].slice(0, 3).map(r => r[0]); S.pt(p, { color: VZ.PAL[(i + 3) % 8], label: k }); });
+      }, { minRad: 0.3 }));
     }
   }
 });
 
+/* interactive product of named matrices */
+function matChain(el, ctx, env, names) {
+  const st = VZ.state('chain:' + ctx.key, { list: [] }); st.list = st.list.filter(x => env[x.n]);
+  const val = x => { let M = env[x.n]; if (!Array.isArray(M)) M = [[M]]; if (x.m === 'inv') M = RB.inv(M); else if (x.m === 'T') M = RB.T(M); return M; };
+  const lab = x => x.m === 'inv' ? x.n + '⁻¹' : x.m === 'T' ? x.n + 'ᵀ' : x.n;
+  let res = null, err = '';
+  try { st.list.forEach(x => { const M = val(x); res = res ? RB.mul(res, M) : M; }); } catch (e) { err = e.message.includes('mul') || /dimension|size|undefined/i.test(e.message) ? 'sizes do not match' : e.message; res = null; }
+  if (st.list.length && res && st.list.some((x, i) => i && val(st.list[i - 1])[0].length !== val(x).length)) { err = 'sizes do not match (columns of one factor ≠ rows of the next)'; }
+  const items = []; st.list.forEach((x, i) => { if (i) items.push('·'); items.push([val(x), lab(x)]); }); if (res && !err) { items.push('='); items.push([res, 'result']); }
+  const expr = st.list.map(x => x.m === 'inv' ? 'inv(' + x.n + ')' : x.m === 'T' ? x.n + "'" : x.n).join('*');
+  el.innerHTML = '<div class="chips">' + names.map(n => '<span class="chip" data-add="' + UI.esc(n) + '">+ ' + UI.esc(n) + ' <span class="mute small">' + (Array.isArray(env[n]) ? env[n].length + '×' + env[n][0].length : '') + '</span></span>').join('') + '</div>' +
+    '<div class="chainbox">' + (st.list.length ? '<div class="chips">' + st.list.map((x, i) => '<span class="chip on">' + UI.esc(lab(x)) + ' <button data-i="' + i + '" data-m="inv" title="inverse">⁻¹</button><button data-i="' + i + '" data-m="T" title="transpose">ᵀ</button><button data-i="' + i + '" data-m="del" title="remove">✕</button></span>').join('<span class="eqop">·</span>') + '</div>' + UI.eqHTML(items, 4) + (err ? '<div class="warn">' + UI.esc(err) + '</div>' : '') +
+      '<div class="dhbtns"><button data-act="save">Add “P = ' + UI.esc(expr) + '” to the script</button><button data-act="clear">clear</button></div>' : '<span class="mute small">Empty: click the matrices above in the order you want to multiply them.</span>') + '</div>';
+  el.onclick = e => {
+    const a = e.target.closest('[data-add]'); if (a) { st.list.push({ n: a.dataset.add, m: '' }); return matChain(el, ctx, env, names); }
+    const b = e.target.closest('button'); if (!b) return; e.preventDefault();
+    if (b.dataset.m) { const i = +b.dataset.i; if (b.dataset.m === 'del') st.list.splice(i, 1); else st.list[i].m = st.list[i].m === b.dataset.m ? '' : b.dataset.m; return matChain(el, ctx, env, names); }
+    if (b.dataset.act === 'clear') { st.list = []; return matChain(el, ctx, env, names); }
+    if (b.dataset.act === 'save') { let k = 1; while (env['P' + k]) k++; ctx.set('src', ctx.raw('src').replace(/\s+$/, '') + '\nP' + k + ' = ' + expr); }
+  };
+}
+
 /* ===================== 2. DH & forward kinematics ===================== */
 const dhRowsHelp = 'One joint per line: <code>type θ d a α</code> with type R (revolute) or P (prismatic). Put the <b>current joint value</b> straight into θ (revolute) or d (prismatic). Angles in degrees, expressions allowed (<code>100*sqrt(3)</code>).';
+/* 3D arm with joint sliders; ex: {target:{p,R}, sols:[{q,ok}], vel:{v,w}, Jpt} */
+function armViz(o, rows, tabRaw, ex) {
+  ex = ex || {};
+  const reach = rows.reduce((a, r) => a + Math.abs(r.a) + Math.abs(r.d), 0) || 1;
+  const T0 = RB.fk(rows).Ts; const planar = T0.every(T => Math.abs(T[2][3]) < 1e-9 && Math.abs(T[2][2] - 1) < 1e-9);
+  o.viz((el, ctx) => {
+    const st = VZ.state('arm:' + ctx.key, { sol: null, frames: false, n: rows.length });
+    if (st.n !== rows.length || (ex.sols && st.sol != null && st.sol >= ex.sols.length)) { st.sol = null; st.n = rows.length; }
+    if (st.sol == null && ex.sols && ex.sols.length) st.sol = 0;
+    const cur = rows.map(r => Object.assign({}, r));
+    const withQ = q => rows.map((r, i) => Object.assign({}, r, r.type === 'R' ? { theta: q[i] } : { d: q[i] }));
+    const api = VZ.scene(el, ctx.key, S => {
+      const showSol = ex.sols && st.sol != null && ex.sols[st.sol];
+      S.ground({ step: VZ.niceStep(reach / 3) });
+      if (showSol) VZ.drawArm(S, cur, { ghost: true, alpha: 0.3, noBase: true });
+      const Ts = VZ.drawArm(S, showSol ? withQ(ex.sols[st.sol].q) : cur, { allFrames: st.frames });
+      const on = RB.pof(Ts[Ts.length - 1]);
+      if (ex.target && ex.target.p) { const t = ex.target.p.map(x => x == null ? 0 : x); S.pt(t, { color: COL.target, shape: 'x', r: 8, label: 'target', front: true });
+        ex.target.p.forEach((x, k) => { if (x == null) { const d = [0, 0, 0]; d[k] = reach * 0.8; S.line(v3.sub(t, d), v3.add(t, d), { color: COL.target, w: 1, dash: true, nofit: true }); } }); }
+      if (ex.vel && !showSol) { const vv = ex.vel.v, nv = RB.norm(vv); if (nv > 1e-12) S.arrow(on, v3.add(on, v3.sc(vv, reach * 0.35 / nv)), { color: COL.vel, w: 3, label: 'v', nofit: true }); const ww = ex.vel.w, nw = RB.norm(ww); if (nw > 1e-12) S.arrow(on, v3.add(on, v3.sc(ww, reach * 0.25 / nw)), { color: '#f78c6c', w: 2, label: 'ω', nofit: true }); }
+      if (ex.Jpt) S.pt(ex.Jpt, { color: COL.vel, label: 'Jacobian point' });
+    }, { pitch: planar ? 62 : undefined, yaw: planar ? -90 : undefined, legend: 'Yellow = joints (cylinder = revolute, box = prismatic), x/y/z axes red/green/blue' + (ex.vel ? ', <b style="color:#c792ea">purple arrow</b> = direction of v = J<sub>v</sub>q̇' : '') + (ex.target ? ', <b style="color:#ff9f43">orange ×</b> = IK target (dashed line = free coordinate)' : '') + '.' });
+    const lines = tabRaw.split('\n'); const idx = []; lines.forEach((l, i) => { if (l.replace(/%.*$|#.*$/, '').trim()) idx.push(i); });
+    const setRow = (rws) => { const L = lines.slice(); rws.forEach((r, j) => { const t = RB.splitTop(L[idx[j]].replace(/%.*$|#.*$/, '').replace(/,/g, ' ').trim()); t[r.type === 'R' ? 1 : 2] = String(+(r.type === 'R' ? r.theta : r.d).toFixed(4)); L[idx[j]] = t.join('  '); }); ctx.set('tab', L.join('\n')); };
+    const sl = rows.map((r, i) => { const P = r.type === 'P'; const val = P ? r.d : r.theta; const lo = P ? Math.min(0, val * 2, -reach * 0.1) : -180, hi = P ? Math.max(val * 2, reach * 0.6, 1e-3) : 180;
+      return '<label>' + (P ? 'd' : 'θ') + '<sub>' + (i + 1) + '</sub><input type="range" data-i="' + i + '" min="' + lo + '" max="' + hi + '" step="' + (P ? (hi - lo) / 400 : 0.5) + '" value="' + val + '"><span class="sv">' + f(val, 3) + (P ? '' : '°') + '</span></label>'; }).join('');
+    api.below.innerHTML = (ex.sols && ex.sols.length ? '<div class="solbtns"><span class="mute small">Show IK solution:</span>' + ex.sols.map((s, k) => '<button data-sol="' + k + '" class="' + (k === st.sol ? 'on' : '') + '" title="' + rows.map((r, i) => (r.type === 'R' ? 'θ' : 'd') + (i + 1) + ' = ' + f(s.q[i], 3)).join(', ') + '">' + (k + 1) + (s.ok === false ? ' ✗' : '') + '</button>').join('') + '<button data-sol="-1" class="' + (st.sol == null ? 'on' : '') + '">table values</button><button data-put="1" title="write the shown solution into the DH table">put shown solution in the table</button></div>' : '') +
+      '<div class="sliders">' + sl + '</div><div class="dhbtns"><label class="small"><input type="checkbox" class="frt"' + (st.frames ? ' checked' : '') + '> show every frame</label><span class="mute small">Drag a slider to move the joint; release to recompute everything with that value.</span></div>';
+    api.below.addEventListener('input', e => { const t = e.target; if (t.type !== 'range') return; const i = +t.dataset.i; if (cur[i].type === 'R') cur[i].theta = +t.value; else cur[i].d = +t.value; t.nextElementSibling.textContent = f(+t.value, 3) + (cur[i].type === 'R' ? '°' : ''); st.sol = null; api.below.querySelectorAll('[data-sol]').forEach(x => x.classList.toggle('on', x.dataset.sol === '-1')); api.redraw(); });
+    api.below.addEventListener('change', e => { const t = e.target; if (t.classList.contains('frt')) { st.frames = t.checked; api.redraw(); return; } if (t.type === 'range') setRow(cur); });
+    api.below.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; e.preventDefault();
+      if (b.dataset.sol != null) { st.sol = +b.dataset.sol < 0 ? null : +b.dataset.sol; api.below.querySelectorAll('[data-sol]').forEach(x => x.classList.toggle('on', x === b)); api.redraw(); }
+      if (b.dataset.put && st.sol != null && ex.sols[st.sol]) { const k = st.sol; st.sol = null; setRow(withQ(ex.sols[k].q)); } });
+  });
+}
+const jnames = rows => rows.map((r, i) => (r.type === 'R' ? 'θ̇' : 'ḋ') + '<sub>' + (i + 1) + '</sub>');
 function parseDH(src) {
   const rows = [];
   for (const raw of src.split('\n')) {
@@ -220,18 +349,22 @@ add({
     const rows = parseDH(v.raw('tab'));
     const { As, Ts, T } = RB.fk(rows);
     o.title('Forward kinematics T<sub>' + rows.length + '</sub><sup>0</sup> = A₁ ⋯ A<sub>' + rows.length + '</sub>');
-    o.mat(T, 'T<sub>' + rows.length + '</sub><sup>0</sup>');
+    const eqA = []; As.forEach((A, i) => { if (i) eqA.push('·'); eqA.push([A, 'A<sub>' + (i + 1) + '</sub>', { top: rows[i].type + ' ' + (rows[i].type === 'R' ? 'θ' : 'd') + ' = ' + f(rows[i].type === 'R' ? rows[i].theta : rows[i].d, 3) }]); }); eqA.push('='); eqA.push([T, 'T<sub>' + rows.length + '</sub><sup>0</sup>', { cl: H4 }]);
+    o.eq(eqA, 4);
     o.kv([['End-effector position o<sub>n</sub>', UI.vecHTML(RB.pof(T))], ['Approach z<sub>n</sub>', UI.vecHTML(RB.Rof(T).map(r => r[2]))]]);
-    o.details('Individual A matrices and partial products', '<div class="mats">' + As.map((A, i) => M(A, 'A<sub>' + (i + 1) + '</sub>')).join('') + '</div><div class="mats">' + Ts.slice(1).map((Tt, i) => M(Tt, 'T<sub>' + (i + 1) + '</sub><sup>0</sup>')).join('') + '</div>');
     let p = null; if (v.raw('pt').trim()) p = RB.vec(v.raw('pt'));
     const J = RB.jacobian(rows, Ts, p);
+    let vel = null; if (v.raw('qd').trim()) { const qd0 = RB.vec(v.raw('qd')); if (qd0.length === rows.length) { const xi0 = RB.mul(J, qd0); vel = { v: xi0.slice(0, 3), w: xi0.slice(3) }; } }
+    armViz(o, rows, v.raw('tab'), { vel, Jpt: p });
+    o.details('Partial products T<sub>i</sub><sup>0</sup> (frame i seen from the base)', '<div class="mats">' + Ts.slice(1).map((Tt, i) => M(Tt, 'T<sub>' + (i + 1) + '</sub><sup>0</sup>', null, { cl: H4 })).join('') + '</div>');
     o.title('Geometric Jacobian ' + (p ? 'for point ' + UI.vecHTML(p) : 'for o<sub>' + rows.length + '</sub>'));
-    o.mat(J, 'J');
+    o.mat(J, 'J', null, { rl: RL6, cl: jnames(rows) });
     o.details('How each column was built', '<ol class="steps">' + rows.map((r, i) => '<li>Joint ' + (i + 1) + ' (' + (r.type === 'R' ? 'revolute' : 'prismatic') + '): z<sub>' + i + '</sub> = ' + UI.vecHTML(RB.Rof(Ts[i]).map(x => x[2])) + ', o<sub>' + i + '</sub> = ' + UI.vecHTML(RB.pof(Ts[i])) + ' → ' + (r.type === 'R' ? 'J<sub>v</sub> = z × (o<sub>n</sub> − o<sub>' + i + '</sub>), J<sub>ω</sub> = z' : 'J<sub>v</sub> = z, J<sub>ω</sub> = 0') + '</li>').join('') + '</ol>');
     o.kv([['rank J', RB.rank(J, 1e-8)], ...(rows.length <= 6 ? [['det(J<sub>v</sub>ᵀJ<sub>v</sub>) (singular if 0)', f(RB.det(RB.mul(RB.T(J.slice(0, 3)), J.slice(0, 3))))]] : [])]);
     if (v.raw('qd').trim()) {
       const qd = RB.vec(v.raw('qd')); if (qd.length !== rows.length) throw new Error('need ' + rows.length + ' joint velocities');
       const xi = RB.mul(J, qd);
+      o.eq([[J, 'J', { rl: RL6, cl: jnames(rows) }], '·', [qd, 'q̇'], '=', [xi, 'ξ = (v, ω)', { rl: RL6 }]]);
       o.answer('ξ = J q̇: v = ' + UI.vecHTML(xi.slice(0, 3)) + ', ω = ' + UI.vecHTML(xi.slice(3)));
     }
   }
@@ -256,7 +389,7 @@ add({
   inputs: [
     { id: 'tab', label: 'Joints (DH convention)', type: 'dh', rows: 5, def: 'R 0 0 90 90\nP 0 10 0 0' },
     { id: 'p', label: 'IK target position x y z (* = free; empty = no IK)', type: 'text', def: '94.822 28.102 0' },
-    { id: 'R', label: 'IK target orientation R (3×3, optional)', type: 'area', rows: 3, def: '' },
+    { id: 'R', label: 'IK target orientation R (3×3, optional)', type: 'area', ed: 'mat', quick: [['I3', '3×3 identity']], rows: 3, def: '' },
     { id: 'cons', label: 'Constraints for choosing the solution (e.g. d2 > 0, q1 < 90)', type: 'text', def: 'd2 > 0' },
     { id: 'qd', label: 'Joint velocities q̇ for ξ = J q̇ (optional)', type: 'text', def: '' }
   ],
@@ -274,24 +407,29 @@ add({
     const n = rows.length;
     o.p('Chain: ' + rows.map((r, i) => (r.type === 'R' ? 'R' : 'P') + '<sub>' + (i + 1) + '</sub>').join(' – ') + ' (' + n + ' joint' + (n > 1 ? 's' : '') + ')');
     o.title('Forward kinematics at the current joint values');
-    o.mat(T, 'T<sub>' + n + '</sub><sup>0</sup>');
+    o.mat(T, 'T<sub>' + n + '</sub><sup>0</sup>', null, { cl: H4 });
     o.kv([['o<sub>' + n + '</sub>', UI.vecHTML(RB.pof(T))]]);
-    o.details('A matrices and partial products', '<div class="mats">' + As.map((A, i) => M(A, 'A<sub>' + (i + 1) + '</sub>')).join('') + '</div><div class="mats">' + Ts.slice(1).map((Tt, i) => M(Tt, 'T<sub>' + (i + 1) + '</sub><sup>0</sup>')).join('') + '</div>');
+    const armAt = o.parts.length; // the 3D view is inserted here once the IK is known
+    o.details('A matrices and partial products', UI.eqHTML(As.flatMap((A, i) => (i ? ['·'] : []).concat([[A, 'A<sub>' + (i + 1) + '</sub>']])).concat(['=', [T, 'T<sub>' + n + '</sub><sup>0</sup>']]), 4) + '<div class="mats">' + Ts.slice(1).map((Tt, i) => M(Tt, 'T<sub>' + (i + 1) + '</sub><sup>0</sup>', null, { cl: H4 })).join('') + '</div>');
     const J = RB.jacobian(rows, Ts, null);
-    o.details('Geometric Jacobian J (rank ' + RB.rank(J, 1e-8) + ')', M(J, 'J') + '<ol class="steps">' + rows.map((r, i) => '<li>' + jname(rows, i) + ': z<sub>' + i + '</sub> = ' + UI.vecHTML(RB.Rof(Ts[i]).map(x => x[2])) + ', o<sub>' + i + '</sub> = ' + UI.vecHTML(RB.pof(Ts[i])) + ' → ' + (r.type === 'R' ? 'J<sub>v</sub> = z × (o<sub>n</sub> − o<sub>' + i + '</sub>), J<sub>ω</sub> = z' : 'J<sub>v</sub> = z, J<sub>ω</sub> = 0') + '</li>').join('') + '</ol>');
+    const ex = {}; const insertArm = () => { const tmp = new UI.Out(); armViz(tmp, rows, v.raw('tab'), ex); o.parts.splice(armAt, 0, ...tmp.parts); o.after.push(...tmp.after); };
+    o.details('Geometric Jacobian J (rank ' + RB.rank(J, 1e-8) + ')', M(J, 'J', null, { rl: RL6, cl: jnames(rows) }) + '<ol class="steps">' + rows.map((r, i) => '<li>' + jname(rows, i) + ': z<sub>' + i + '</sub> = ' + UI.vecHTML(RB.Rof(Ts[i]).map(x => x[2])) + ', o<sub>' + i + '</sub> = ' + UI.vecHTML(RB.pof(Ts[i])) + ' → ' + (r.type === 'R' ? 'J<sub>v</sub> = z × (o<sub>n</sub> − o<sub>' + i + '</sub>), J<sub>ω</sub> = z' : 'J<sub>v</sub> = z, J<sub>ω</sub> = 0') + '</li>').join('') + '</ol>');
     if (v.raw('qd').trim()) {
       const qd = RB.vec(v.raw('qd')); if (qd.length !== n) throw new Error('need ' + n + ' joint velocities');
-      const xi = RB.mul(J, qd);
+      const xi = RB.mul(J, qd); ex.vel = { v: xi.slice(0, 3), w: xi.slice(3) };
+      o.eq([[J, 'J', { rl: RL6, cl: jnames(rows) }], '·', [qd, 'q̇'], '=', [xi, 'ξ', { rl: RL6 }]]);
       o.answer('ξ = J q̇: v = ' + UI.vecHTML(xi.slice(0, 3)) + ', ω = ' + UI.vecHTML(xi.slice(3)));
     }
     const ps = v.raw('p').trim(), Rs = v.raw('R').trim();
-    if (!ps && !Rs) { o.note('Fill in a target position to solve the inverse kinematics.'); return; }
+    if (!ps && !Rs) { insertArm(); o.note('Fill in a target position to solve the inverse kinematics.'); return; }
     let p = null;
     if (ps) { const t = RB.splitTop(ps.replace(/[,()\[\]]/g, ' ').replace(/(^|\s)[*?](?=\s|$)/g, ' ? ')); if (t.length < 2 || t.length > 3) throw new Error('target position needs x y (z)'); p = [0, 1, 2].map(k => t[k] == null || t[k] === '*' || t[k] === '?' ? null : RB.num(t[k])); }
     let R = null;
     if (Rs) { R = Rs.split(/\n|;/).map(r => r.trim()).filter(r => r).map(r => RB.splitTop(r.replace(/,/g, ' ')).map(x => RB.num(x))); if (R.length < 3 || R.some(r => r.length < 3)) throw new Error('target orientation must be 3×3'); R = R.slice(0, 3).map(r => r.slice(0, 3)); }
     const cons = parseCons(v.raw('cons'), rows);
     const res = RB.ikNumeric(rows, { p, R }, { constraints: cons });
+    ex.target = { p, R }; ex.sols = res.sols.slice(0, res.redundant ? 6 : 12).map(s => ({ q: s.q, ok: cons.length ? s.ok : undefined }));
+    insertArm();
     o.title('Inverse kinematics');
     const neq = (p ? p.filter(x => x != null).length : 0) + (R ? 3 : 0);
     o.p('Target: ' + (p ? 'o<sub>' + n + '</sub> = (' + p.map(x => x == null ? '*' : f(x)).join(', ') + ')' : '') + (R ? (p ? ' and ' : '') + 'orientation R' : '') + '. ' + neq + ' equation' + (neq > 1 ? 's' : '') + ', ' + n + ' unknown' + (n > 1 ? 's' : '') + '.');
@@ -315,7 +453,7 @@ add({
 add({
   id: 'dhA', topic: 'dh', title: 'DH parameters from a (partial) homogeneous matrix',
   desc: 'Enter A<sub>i</sub> row by row; write <code>?</code> for unknown entries. Uses A = [cθ −sθcα sθsα a cθ; sθ cθcα −cθsα a sθ; 0 sα cα d; 0 0 0 1]. Angles are reported in [0°, 360°).',
-  inputs: [{ id: 'A', label: 'Matrix A (4 rows, ? = unknown)', type: 'area', rows: 4, def: '0 -1/2 sqrt(3)/2 0\n1 0 0 2\n0 sqrt(3)/2 1/2 0\n0 0 0 1' }],
+  inputs: [{ id: 'A', label: 'Matrix A (4 rows, type ? for an unknown entry)', type: 'area', ed: 'mat', optional: false, rows: 4, def: '0 -1/2 sqrt(3)/2 0\n1 0 0 2\n0 sqrt(3)/2 1/2 0\n0 0 0 1' }],
   presets: [
     { id: 'e17p1', name: 'Exam 2017 P1', vals: { A: '0 -1/2 sqrt(3)/2 0\n1 0 0 2\n0 sqrt(3)/2 1/2 0\n0 0 0 1' }, expect: 'θ = 90°, d = 0, a = 2, α = 60°' },
     { id: 'e16p2', name: 'Exam 2016 P2', vals: { A: '1 0 0 3\n0 1/sqrt(2) -1/sqrt(2) 0\n0 1/sqrt(2) 1/sqrt(2) 0\n0 0 0 1' }, expect: 'θ = 0, d = 0, a = 3, α = 45°' },
@@ -329,7 +467,17 @@ add({
     o.steps(r.log);
     o.answer('θ = ' + (r.theta == null ? '?' : deg(r.theta)) + ', d = ' + f(r.d) + ', a = ' + f(r.a) + ', α = ' + (r.alpha == null ? '?' : deg(r.alpha) + (r.alpha > 180 ? ' (= ' + deg(r.alpha - 360) + ')' : '')));
     if (r.A) {
-      o.mat(r.A, 'Full A');
+      const hi = []; A.forEach((row, i) => row.forEach((x, j) => { if (x == null) hi.push(i + ',' + j); }));
+      o.eq([[A.concat(A.length < 4 ? [[0, 0, 0, 1]] : []).map(rw => rw.map(x => x == null ? '?' : x)), 'given'], '→', [r.A, 'full A (green = filled in)', { hi, cl: H4 }]]);
+      const wr = x => x > 180 ? x - 360 : x; const th = wr(r.theta || 0), al = wr(r.alpha || 0); const E = RB.eye(4);
+      const F1 = RB.Hrot('z', th), F2 = RB.mul(F1, RB.Htrans('z', r.d)), F3 = RB.mul(F2, RB.Htrans('x', r.a)), F4 = RB.mul(F3, RB.Hrot('x', al));
+      const frs = [{ H: E, label: 'i−1', desc: 'Frame i−1.' },
+        { H: F1, label: '′', desc: '<b>1. θ = ' + deg(th) + '</b> about z<sub>i−1</sub>: turns x towards the next common normal.', axis: { p: [0, 0, 0], dir: [0, 0, 1], ax: 'z', text: 'z<sub>i−1</sub>', ang: th, angLabel: 'θ' } },
+        { H: F2, label: '″', desc: '<b>2. d = ' + f(r.d) + '</b> along z<sub>i−1</sub>.', trans: { a: [0, 0, 0], b: RB.pof(F2), text: 'd' } },
+        { H: F3, label: '‴', desc: '<b>3. a = ' + f(r.a) + '</b> along the new x (= x<sub>i</sub>).', trans: { a: RB.pof(F2), b: RB.pof(F3), text: 'a' } },
+        { H: F4, label: 'i', desc: '<b>4. α = ' + deg(al) + '</b> about x<sub>i</sub>: tilts z<sub>i−1</sub> into z<sub>i</sub>. The result is A.', axis: { p: RB.pof(F3), dir: RB.Rof(F3).map(rw => rw[0]), ax: 'x', text: 'x<sub>i</sub>', ang: al, angLabel: 'α' } }];
+      o.title('See it: A = R<sub>z,θ</sub> T<sub>z,d</sub> T<sub>x,a</sub> R<sub>x,α</sub>, one factor at a time');
+      o.viz((el, ctx) => VZ.stepScene(el, ctx.key, frs, { size: Math.max(1, Math.abs(r.a), Math.abs(r.d)) * 0.6 }));
       let err = 0; A.forEach((row, i) => row.forEach((x, j) => { if (x != null) err = Math.max(err, Math.abs(x - r.A[i][j])); }));
       if (err > 1e-3) o.warn('The given entries do not all match a DH matrix (max deviation ' + f(err) + '). Check r₃₁ = 0 and the rotation part.');
       else o.note('All given entries are reproduced (max deviation ' + f(err) + ').');
@@ -358,6 +506,20 @@ add({
     o.kv(r.sols.map(s => [s.name, 'θ₁ = ' + deg(s.t1) + ', θ₂ = ' + deg(s.t2) + ' &nbsp; <span class="mute">(' + f(s.t1 * RB.D2R) + ', ' + f(s.t2 * RB.D2R) + ' rad)</span>']));
     const s = r.sols[0]; const chk = [a1 * Math.cos(s.t1 * RB.D2R) + a2 * Math.cos((s.t1 + s.t2) * RB.D2R), a1 * Math.sin(s.t1 * RB.D2R) + a2 * Math.sin((s.t1 + s.t2) * RB.D2R)];
     o.note('Check (forward kinematics of solution 1): ' + UI.vecHTML(chk));
+    const D = RB.D2R, figs = r.sols.map((sol, k) => {
+      const F = VZ.fig({ W: 380, H: 320, extra: [[-(a1 + a2), -(a1 + a2)], [a1 + a2, a1 + a2]].map(p => p.map(x => x * 1.02)) });
+      F.circle([0, 0], a1 + a2, { color: '#2a3d5c', w: 1, dash: '4 4', nofit: true }); if (Math.abs(a1 - a2) > 1e-9) F.circle([0, 0], Math.abs(a1 - a2), { color: '#2a3d5c', w: 1, dash: '4 4', nofit: true });
+      F.arrow([0, 0], [(a1 + a2) * 0.35, 0], { color: COL.x, w: 1.5, label: 'x₀', size: 11 }); F.arrow([0, 0], [0, (a1 + a2) * 0.35], { color: COL.y, w: 1.5, label: 'y₀', size: 11 });
+      const other = r.sols[1 - k]; if (other) { const e = [a1 * Math.cos(other.t1 * D), a1 * Math.sin(other.t1 * D)]; VZ.arm2d(F, [[0, 0], e, [x, y]], { ghost: true, alpha: 0.3, w: 3 }); }
+      const e = [a1 * Math.cos(sol.t1 * D), a1 * Math.sin(sol.t1 * D)];
+      F.line(e, [e[0] + a1 * 0.45 * Math.cos(sol.t1 * D), e[1] + a1 * 0.45 * Math.sin(sol.t1 * D)], { color: '#50637f', w: 1, dash: '3 3' });
+      VZ.arm2d(F, [[0, 0], e, [x, y]], { color: k ? '#ff9f43' : COL.acc });
+      F.arc([0, 0], 34, 0, sol.t1 * D, { label: 'θ₁ = ' + f(sol.t1, 1) + '°', lr: 28 }); F.arc(e, 30, sol.t1 * D, (sol.t1 + sol.t2) * D, { label: 'θ₂ = ' + f(sol.t2, 1) + '°', color: '#7fdbff', lr: 26 });
+      F.text([e[0] / 2, e[1] / 2], 'a₁', { color: COL.mute, dx: 6, dy: -6 }); F.text([(e[0] + x) / 2, (e[1] + y) / 2], 'a₂', { color: COL.mute, dx: 6, dy: -6 });
+      F.dot([x, y], { shape: 'x', color: COL.target, label: '(' + f(x, 3) + ', ' + f(y, 3) + ')', r: 7 });
+      return '<div class="viz"><div class="vtitle">' + sol.name + '</div>' + F.render() + '</div>';
+    });
+    o.h('<div class="vrow">' + figs.join('') + '</div><div class="vcap">Dashed circles = workspace limits |a₁ − a₂| ≤ r ≤ a₁ + a₂. Faint arm = the other solution.</div>');
   }
 });
 add({
@@ -370,23 +532,43 @@ add({
     o.steps(['x² + y² = d₂² + a² ⇒ d₂ = ±√(x² + y² − a²)', 'x + i y = (a − i d₂) e<sup>iθ₁</sup> ⇒ θ₁ = atan2(y, x) − atan2(−d₂, a)']);
     if (!r.reachable) { o.warn('x² + y² < a²: unreachable'); return; }
     o.kv(r.sols.map(s => ['d₂ ' + (s.d > 0 ? '&gt; 0' : '&lt; 0'), 'd₂ = ' + f(s.d) + ', θ₁ = ' + deg(s.t1)]));
+    const D = RB.D2R, R0 = Math.hypot(x, y) * 1.1;
+    o.h('<div class="vrow">' + r.sols.map((sol, k) => {
+      const F = VZ.fig({ W: 380, H: 320, extra: [[-R0, -R0], [R0, R0]] }); const t = sol.t1 * D;
+      const E = [a * Math.cos(t), a * Math.sin(t)], Pp = [E[0] + sol.d * Math.sin(t), E[1] - sol.d * Math.cos(t)];
+      F.arrow([0, 0], [R0 * 0.4, 0], { color: COL.x, w: 1.5, label: 'x₀', size: 11 }); F.arrow([0, 0], [0, R0 * 0.4], { color: COL.y, w: 1.5, label: 'y₀', size: 11 });
+      F.line([0, 0], E, { color: k ? '#ff9f43' : COL.acc, w: 6 }); F.line(E, Pp, { color: COL.joint, w: 10, alpha: 0.35 }); F.line(E, Pp, { color: k ? '#ff9f43' : COL.acc, w: 3 });
+      F.dot([0, 0], { color: COL.joint, r: 6 }); F.dot(E, { color: COL.joint, r: 4 });
+      F.arc([0, 0], 34, 0, t, { label: 'θ₁ = ' + f(sol.t1, 1) + '°', lr: 28 });
+      F.text([E[0] / 2, E[1] / 2], 'a = ' + f(a), { color: COL.mute, dx: 6, dy: -6 }); F.text([(E[0] + Pp[0]) / 2, (E[1] + Pp[1]) / 2], 'd₂ = ' + f(sol.d, 3), { color: COL.joint, dx: 8, dy: 4 });
+      F.dot([x, y], { shape: 'x', color: COL.target, r: 7, label: 'target' });
+      return '<div class="viz"><div class="vtitle">d₂ ' + (sol.d > 0 ? '&gt; 0' : '&lt; 0') + '</div>' + F.render() + '</div>'; }).join('') + '</div><div class="vcap">The prismatic link (yellow band) slides perpendicular to the offset a. A negative d₂ points the other way.</div>');
   }
 });
 add({
   id: 'wrist', topic: 'ik', title: 'Spherical wrist: kinematic decoupling',
   desc: 'Wrist centre o<sub>c</sub> = o − d₆ R k (k = (0,0,1)). Solve the arm for o<sub>c</sub>, then R₆³ = (R₃⁰)ᵀ R gives the wrist angles as ZYZ Euler angles.',
   inputs: [
-    { id: 'T', label: 'Desired end-effector pose T (4×4)', type: 'area', rows: 4, def: '0 0 1 0.5\n0 1 0 0.2\n-1 0 0 0.3\n0 0 0 1' },
+    { id: 'T', label: 'Desired end-effector pose T (4×4)', type: 'area', ed: 'mat', optional: false, rows: 4, def: '0 0 1 0.5\n0 1 0 0.2\n-1 0 0 0.3\n0 0 0 1' },
     { id: 'd6', label: 'd₆ (wrist centre to tool flange)', type: 'num', def: '0.1' },
-    { id: 'R03', label: 'Optional R₃⁰ (3×3) once the arm angles are known', type: 'area', rows: 3, def: '' }
+    { id: 'R03', label: 'Optional R₃⁰ (3×3) once the arm angles are known', type: 'area', ed: 'mat', quick: [['I3', '3×3 identity']], rows: 3, def: '' }
   ],
   presets: [],
   run(v, o) {
     const T = RB.mat(v.raw('T')); const R = RB.Rof(T), p = RB.pof(T), d6 = v.n('d6');
     const oc = RB.sub(p, RB.scale(R.map(r => r[2]), d6));
     o.answer('o<sub>c</sub> = (o<sub>x</sub> − d₆r₁₃, o<sub>y</sub> − d₆r₂₃, o<sub>z</sub> − d₆r₃₃) = ' + UI.vecHTML(oc));
-    if (v.raw('R03').trim()) {
-      const R03 = RB.mat(v.raw('R03')); const R36 = RB.mul(RB.T(R03), R); o.mat(R36, 'R₆³ = (R₃⁰)ᵀR');
+    o.eq([[p, 'o'], '−', [d6, 'd₆'], '·', [R.map(r => r[2]), 'z₆ = 3rd column of R'], '=', [oc, 'o<sub>c</sub>']]);
+    const R03 = v.raw('R03').trim() ? RB.mat(v.raw('R03')) : null;
+    o.viz((el, ctx) => VZ.scene(el, ctx.key, S => {
+      S.frame(RB.eye(4), '0', { rel: 0.25 }); S.ground();
+      S.line([0, 0, 0], oc, { color: '#8796ad', w: 1.5, dash: true }); S.text(v3.sc(oc, 0.5), 'arm (joints 1–3) reaches o<sub>c</sub>', { color: COL.mute, size: 11 });
+      S.pt(oc, { color: COL.joint, r: 6, label: 'o<sub>c</sub> wrist centre' }); S.line(oc, p, { color: COL.joint, w: 5 }); S.text(v3.sc(v3.add(oc, p), 0.5), 'd₆', { color: COL.joint, dx: 6 });
+      if (R03) S.frame(RB.H(R03, oc), '3', { rel: 0.18, alpha: 0.7 });
+      S.frame(T, '6', { rel: 0.22, name: 'tool' });
+    }, { minRad: Math.max(d6, 0.1), legend: 'The tool frame 6 is the target pose. Step back d₆ along z₆ to get the wrist centre; the wrist (joints 4–6) then supplies R₆³.' }));
+    if (R03) {
+      const R36 = RB.mul(RB.T(R03), R); o.eq([[RB.T(R03), '(R₃⁰)ᵀ'], '·', [R, 'R'], '=', [R36, 'R₆³']]);
       const z = RB.zyzFromR(R36); if (z.singular) o.warn(z.note); else o.kv(z.sols.map((s, i) => ['Wrist solution ' + (i + 1), 'θ₄ = ' + deg(s.phi) + ', θ₅ = ' + deg(s.theta) + ', θ₆ = ' + deg(s.psi)]));
     }
   }
@@ -397,9 +579,9 @@ add({
   id: 'jac', topic: 'vel', title: 'Use a given Jacobian: velocities, inverse velocities, static forces, singularity',
   desc: 'ξ = (v, ω) = J q̇. Inverse: q̇ = J⁺ ξ (J⁻¹ if square, Jᵀ(JJᵀ)⁻¹ if J is wide, (JᵀJ)⁻¹Jᵀ if tall). Statics: τ = Jᵀ F.',
   inputs: [
-    { id: 'J', label: 'Jacobian J (rows = 6 or fewer)', type: 'area', rows: 6, def: '-0.597 -0.244\n0 -0.178\n0 0\n0 0\n0 0\n1 1' },
+    { id: 'J', label: 'Jacobian J (rows = 6 or fewer; columns = joints)', type: 'area', ed: 'mat', optional: false, rl: RL6, cl: j => 'q̇<sub>' + (j + 1) + '</sub>', quick: [['R6', '6×2 zeros']], rows: 6, def: '-0.597 -0.244\n0 -0.178\n0 0\n0 0\n0 0\n1 1' },
     { id: 'mode', label: 'Task', type: 'select', opts: [['fwd', 'Joint velocities → ξ = J q̇ (one set per line)'], ['inv', 'Desired ξ → q̇ = J⁺ξ'], ['stat', 'End-effector wrench F → joint torques τ = JᵀF']], def: 'fwd' },
-    { id: 'x', label: 'Input vectors (one per line)', type: 'area', rows: 4, def: '1 1\n1 -1\n1.371 -3.354\n-0.409 0' }
+    { id: 'x', label: 'Input vectors, one per row (q̇, ξ or F depending on the task)', type: 'area', ed: 'mat', optional: false, rl: i => '#' + (i + 1), rows: 4, def: '1 1\n1 -1\n1.371 -3.354\n-0.409 0' }
   ],
   presets: [
     { id: 'w25q31', name: 'Exam Winter 2025 Q3.1', vals: { J: '-0.597 -0.244\n0 -0.178\n0 0\n0 0\n0 0\n1 1', mode: 'fwd', x: '1 1\n1 -1\n1.371 -3.354\n-0.409 0' }, expect: '(−0.841, −0.178), (−0.353, 0.178), (0, 0.597), (0.244, 0)' },
@@ -411,17 +593,24 @@ add({
     const X = v.raw('x').split('\n').map(l => l.trim()).filter(l => l).map(RB.vec);
     const mode = v.raw('mode');
     o.kv([['size', J.length + ' × ' + J[0].length], ['rank', RB.rank(J, 1e-9)]]);
+    const rl = J.length === 6 ? RL6 : null, cl = J[0].map((_, j) => 'q̇<sub>' + (j + 1) + '</sub>');
     if (mode === 'fwd') {
       o.h('<table class="grid"><tr><th>q̇</th><th>ξ = J q̇</th><th>v<sub>x</sub>, v<sub>y</sub></th></tr>' + X.map(q => { if (q.length !== J[0].length) throw new Error('each q̇ needs ' + J[0].length + ' entries'); const xi = RB.mul(J, q); return '<tr><td>' + UI.vecHTML(q) + '</td><td>' + UI.vecHTML(xi) + '</td><td><b>' + UI.vecHTML(xi.slice(0, 2)) + '</b></td></tr>'; }).join('') + '</table>');
+      X.forEach((q, k) => o.eq([[J, k ? '' : 'J', { rl, cl }], '·', [q, 'q̇ #' + (k + 1)], '=', [RB.mul(J, q), 'ξ #' + (k + 1), { rl }]]));
+      const F = VZ.fig({ W: 420, H: 320 }); const vs = X.map(q => RB.mul(J, q).slice(0, 2)); const m = Math.max(...vs.map(p => Math.hypot(p[0], p[1])), 1e-9);
+      F.arrow([0, 0], [m * 1.1, 0], { color: '#2f4d75', w: 1, label: 'v<sub>x</sub>', size: 11, nofit: true }); F.arrow([0, 0], [0, m * 1.1], { color: '#2f4d75', w: 1, label: 'v<sub>y</sub>', size: 11, nofit: true }); F.line([-m * 1.1, 0], [0, 0], { color: '#2f4d75', w: 1, nofit: true }); F.line([0, -m * 1.1], [0, 0], { color: '#2f4d75', w: 1, nofit: true });
+      F.circle([0, 0], m * 1.15, { color: 'none', w: 0 });
+      vs.forEach((p, k) => F.arrow([0, 0], p, { color: VZ.PAL[k % 8], w: 2.5, label: '#' + (k + 1) + ' (' + f(p[0], 3) + ', ' + f(p[1], 3) + ')', size: 11 }));
+      o.h('<div class="viz"><div class="vtitle">End-effector velocity (v<sub>x</sub>, v<sub>y</sub>) for each q̇</div>' + F.render() + '</div>');
     } else if (mode === 'inv') {
       // drop all-zero rows (and the matching entries of ξ) so the reduced J has full row rank
       const keep = J.map((r, i) => r.some(x => Math.abs(x) > 1e-12) ? i : -1).filter(i => i >= 0);
       if (keep.length < J.length) o.note('Rows ' + J.map((_, i) => i + 1).filter(i => !keep.includes(i - 1)).join(', ') + ' of J are zero and were dropped (those ξ components must be 0).');
       const Jr = keep.map(i => J[i]);
       const { P, kind } = RB.pinv(Jr); o.p('Using the ' + kind + '.'); o.mat(P, 'J⁺');
-      for (const x of X) { if (x.length !== J.length) throw new Error('each ξ needs ' + J.length + ' entries'); const q = RB.mul(P, keep.map(i => x[i])); o.answer('ξ = ' + UI.vecHTML(x) + ' → q̇ = ' + UI.vecHTML(q) + '; check J q̇ = ' + UI.vecHTML(RB.mul(J, q))); }
+      for (const x of X) { if (x.length !== J.length) throw new Error('each ξ needs ' + J.length + ' entries'); const q = RB.mul(P, keep.map(i => x[i])); o.eq([[P, 'J⁺'], '·', [keep.map(i => x[i]), 'ξ (kept rows)'], '=', [q, 'q̇']]); o.answer('ξ = ' + UI.vecHTML(x) + ' → q̇ = ' + UI.vecHTML(q) + '; check J q̇ = ' + UI.vecHTML(RB.mul(J, q))); }
     } else {
-      for (const F of X) { if (F.length !== J.length) throw new Error('each F needs ' + J.length + ' entries'); o.answer('F = ' + UI.vecHTML(F) + ' → τ = JᵀF = ' + UI.vecHTML(RB.mul(RB.T(J), F))); }
+      for (const F of X) { if (F.length !== J.length) throw new Error('each F needs ' + J.length + ' entries'); o.eq([[RB.T(J), 'Jᵀ', { cl: rl }], '·', [F, 'F', { rl }], '=', [RB.mul(RB.T(J), F), 'τ']]); o.answer('F = ' + UI.vecHTML(F) + ' → τ = JᵀF = ' + UI.vecHTML(RB.mul(RB.T(J), F))); }
     }
     if (J.length === J[0].length) o.p('det J = ' + f(RB.det(J)) + (Math.abs(RB.det(J)) < 1e-9 ? ' → singular configuration' : ''));
   }
@@ -448,12 +637,22 @@ add({
     const A = RB.vec(v.raw('A')), B = RB.vec(v.raw('B'));
     const need = ord === 3 ? 2 : 3; while (A.length < need) A.push(0); while (B.length < need) B.push(0);
     const r = RB.polyTraj(ord, tA, tB, A, B);
-    o.mats([[r.M, 'M'], [r.b, 'b'], [r.c, 'c = M⁻¹b']]);
+    const cl = r.c.map((_, i) => 'c<sub>' + i + '</sub>'), rlb = ['q(t<sub>A</sub>)', 'q̇(t<sub>A</sub>)', 'q̈(t<sub>A</sub>)', 'q(t<sub>B</sub>)', 'q̇(t<sub>B</sub>)', 'q̈(t<sub>B</sub>)'];
+    const rlab = ord === 3 ? [rlb[0], rlb[1], rlb[3], rlb[4]] : rlb;
+    o.eq([[r.M, 'M (rows = conditions)', { rl: rlab, cl }], '·', [r.c, 'c', { rl: cl }], '=', [r.b, 'b (given)', { rl: rlab }]], 4);
     o.answer(r.c.map((c, i) => 'c<sub>' + i + '</sub> = ' + f(c, 5)).join(', '));
     o.p('q(t) = ' + RB.fpoly(r.c.slice().reverse(), 't', 5));
-    const pts = []; for (let i = 0; i <= 200; i++) { const t = tA + (tB - tA) * i / 200; pts.push(t); }
+    const pts = []; for (let i = 0; i <= 300; i++) { const t = tA + (tB - tA) * i / 300; pts.push(t); }
     const c1 = RB.polyder(r.c), c2 = RB.polyder(c1);
-    o.plot([{ name: 'q', pts: pts.map(t => [t, RB.polyval(r.c, t)]) }, { name: 'q̇', pts: pts.map(t => [t, RB.polyval(c1, t)]) }, { name: 'q̈', pts: pts.map(t => [t, RB.polyval(c2, t)]), dash: true }], { xlabel: 't' });
+    const Q = pts.map(t => [t, RB.polyval(r.c, t)]), Q1 = pts.map(t => [t, RB.polyval(c1, t)]), Q2 = pts.map(t => [t, RB.polyval(c2, t)]);
+    const bc = (k, lab) => [[tA, [A, A, A][k][k], lab + '(t<sub>A</sub>)'], [tB, B[k], lab + '(t<sub>B</sub>)']].map(x => [x[0], x[1], '']);
+    o.viz((el, ctx) => VZ.scrub(el, ctx.key, { t0: tA, t1: tB, panels: [
+      { series: [{ name: 'q(t)', pts: Q, dots: [[tA, A[0]], [tB, B[0]]] }], ylabel: 'q' },
+      { series: [{ name: 'q̇(t)', pts: Q1, color: '#ff9f43', dots: [[tA, A[1]], [tB, B[1]]] }], ylabel: 'q̇' },
+      { series: [{ name: 'q̈(t)', pts: Q2, color: '#3ddc97', dots: ord === 5 ? [[tA, A[2]], [tB, B[2]]] : [] }], ylabel: 'q̈' }],
+      read: t => 'q = <b>' + f(RB.polyval(r.c, t), 5) + '</b> &nbsp; q̇ = <b>' + f(RB.polyval(c1, t), 5) + '</b> &nbsp; q̈ = <b>' + f(RB.polyval(c2, t), 5) + '</b>',
+      side: t => '<div class="vtitle">joint at q(t) (rad)</div>' + VZ.dial(RB.polyval(r.c, t), { ref: B[0], label: 'q' }) + '<div class="vcap">dashed = q<sub>B</sub>. Dots on the curves = the boundary conditions.</div>' }));
+    void bc;
     const mx = arr => Math.max(...arr.map(Math.abs));
     o.kv([['max |q̇|', f(mx(pts.map(t => RB.polyval(c1, t))))], ['max |q̈|', f(mx(pts.map(t => RB.polyval(c2, t))))]]);
   }
@@ -463,7 +662,7 @@ add({
   desc: 'One segment per line: <code>t_start, t_end, expression</code> in t (absolute time). Bounds and expressions may use an unknown <code>T</code>. The calculator integrates numerically (RK4) and can solve for T such that s(end) hits a target.',
   inputs: [
     { id: 'mode', label: 'Segments give', type: 'select', opts: [['jerk', 'jerk j(t) = s⃛'], ['acc', 'acceleration a(t) = s̈']], def: 'jerk' },
-    { id: 'segs', label: 'Segments (t0, t1, expr)', type: 'area', rows: 5, def: '0, 2, 10 sin(pi t)\n2, T, 0\nT, T+2, 10 sin(pi + pi (t - T))' },
+    { id: 'segs', label: 'Segments (bounds and expressions may use T)', type: 'area', ed: 'rows', sep: ',', cols: [{ h: 't start', w: 80 }, { h: 't end', w: 80 }, { h: 'expression in t', w: 260 }], newRow: ['0', '1', '0'], addLabel: 'segment', rows: 5, def: '0, 2, 10 sin(pi t)\n2, T, 0\nT, T+2, 10 sin(pi + pi (t - T))' },
     { id: 'init', label: 'Initial s, v, a', type: 'text', def: '0, 0, 0' },
     { id: 'T', label: 'T (leave empty to solve for it)', type: 'num', def: '' },
     { id: 'target', label: 'Target s at the end (used when solving for T)', type: 'num', def: '20' },
@@ -505,9 +704,13 @@ add({
       const at = t => { let best = pts[0]; for (const p of pts) if (Math.abs(p.t - t) < Math.abs(best.t - t)) best = p; return best; };
       o.kv(ts.map(t => { const p = at(t); return ['t = ' + f(t), 's = ' + f(p.s, 5) + ', v = ' + f(p.v, 5) + ', a = ' + f(p.a, 5)]; }));
     }
-    const sc = (arr, k) => { const m = Math.max(...arr.map(Math.abs)) || 1; return m; };
-    const S = sc(pts.map(p => p.s)), V = sc(pts.map(p => p.v)), A = sc(pts.map(p => p.a));
-    o.plot([{ name: 's / ' + f(S, 3), pts: pts.map(p => [p.t, p.s / S]) }, { name: 'v / ' + f(V, 3), pts: pts.map(p => [p.t, p.v / V]) }, { name: 'a / ' + f(A, 3), pts: pts.map(p => [p.t, p.a / A]), dash: true }], { xlabel: 't (curves normalised by their max)' });
+    const bands = pr.marks.map((m, i) => [m.t0, m.t1, 'seg ' + (i + 1)]);
+    const pick = k => pts.map(p => [p.t, p[k]]);
+    const sP = pick('s'), vP = pick('v'), aP = pick('a'), jP = pick('j');
+    o.viz((el, ctx) => VZ.scrub(el, ctx.key, { t0: pts[0].t, t1: pts[pts.length - 1].t, bands, start: 0.5, panels: [
+      { series: [{ name: 's(t)', pts: sP }], ylabel: 's' }, { series: [{ name: 'v(t)', pts: vP, color: '#ff9f43', dots: [[vmax.t, vmax.v, 'v max ' + f(vmax.v, 4)]] }], ylabel: 'v' },
+      { series: [{ name: 'a(t)', pts: aP, color: '#3ddc97' }], ylabel: 'a' }, { series: [{ name: 'jerk(t)', pts: jP, color: '#c792ea' }], ylabel: 'j' }],
+      read: t => 's = <b>' + f(VZ.at(sP, t), 5) + '</b> &nbsp; v = <b>' + f(VZ.at(vP, t), 5) + '</b> &nbsp; a = <b>' + f(VZ.at(aP, t), 5) + '</b> &nbsp; j = <b>' + f(VZ.at(jP, t), 5) + '</b> &nbsp; <span class="mute">(' + (bands.find(b => t >= b[0] && t <= b[1]) || ['', '', ''])[2] + ')</span>' }));
   }
 });
 add({
@@ -526,6 +729,10 @@ add({
       const sa = v.n('p1'), am = v.n('p2'); const ta = Math.sqrt(2 * Math.PI * sa / am);
       o.steps(['v(t) = a<sub>max</sub>t<sub>a</sub>/(2π)·(1 − cos(2πt/t<sub>a</sub>))', 's(t) = a<sub>max</sub>t<sub>a</sub>/(2π)·(t − t<sub>a</sub>/(2π) sin(2πt/t<sub>a</sub>))', 'j(t) = (2π a<sub>max</sub>/t<sub>a</sub>) cos(2πt/t<sub>a</sub>)', 's(t<sub>a</sub>) = a<sub>max</sub>t<sub>a</sub>²/(2π) = s<sub>a</sub> ⇒ t<sub>a</sub> = √(2π s<sub>a</sub>/a<sub>max</sub>)']);
       o.answer('t<sub>a</sub> = ' + f(ta, 6) + ' s, v<sub>max</sub> = v(t<sub>a</sub>/2) = ' + f(am * ta / Math.PI, 5) + ', j<sub>max</sub> = ' + f(2 * Math.PI * am / ta, 5));
+      const T = Array.from({ length: 301 }, (_, i) => ta * i / 300), w = 2 * Math.PI / ta;
+      const sP = T.map(t => [t, am * ta / (2 * Math.PI) * (t - Math.sin(w * t) / w)]), vP = T.map(t => [t, am / w * (1 - Math.cos(w * t))]), aP = T.map(t => [t, am * Math.sin(w * t)]), jP = T.map(t => [t, am * w * Math.cos(w * t)]);
+      o.viz((el, ctx) => VZ.scrub(el, ctx.key, { t0: 0, t1: ta, start: 0.5, panels: [{ series: [{ name: 's(t)', pts: sP, dots: [[ta, sa, 's_a']] }] }, { series: [{ name: 'v(t)', pts: vP, color: '#ff9f43', dots: [[ta / 2, am * ta / Math.PI, 'v max']] }] }, { series: [{ name: 'a(t)', pts: aP, color: '#3ddc97' }] }, { series: [{ name: 'j(t)', pts: jP, color: '#c792ea' }] }],
+        read: t => 's = <b>' + f(VZ.at(sP, t), 5) + '</b> &nbsp; v = <b>' + f(VZ.at(vP, t), 5) + '</b> &nbsp; a = <b>' + f(VZ.at(aP, t), 5) + '</b> &nbsp; j = <b>' + f(VZ.at(jP, t), 5) + '</b>' }));
     } else {
       const D = v.n('p1'), tf = v.n('p2'), J = v.n('p3');
       const t1 = RB.bisect(t => J * t * t * (tf / 2 - t) - D / 2, 0, tf / 4);
@@ -533,6 +740,11 @@ add({
       o.steps(['Phase 1 (0…t₁): j = J, q = Jt³/6, q̇ = Jt²/2', 'Phase 2 (t₁…2t₁): j = −J, ends with q̈ = 0, q̇ = J t₁², q = J t₁³', 'Cruise to t<sub>f</sub>/2 at q̇ = Jt₁²: D/2 = J t₁³ + (t<sub>f</sub>/2 − 2t₁) J t₁² = J t₁²(t<sub>f</sub>/2 − t₁)']);
       o.answer('t₁ = ' + f(t1, 7) + ' s, q̇<sub>max</sub> = J t₁² = ' + f(J * t1 * t1, 6));
       o.p('Segments: q = (J/6)t³ on [0, t₁]; q = −(J/6)t³ + J t₁ t² − J t₁² t + J t₁³/3 on [t₁, 2t₁]; q = J t₁² t − J t₁³ on [2t₁, t<sub>f</sub>/2] (J = ' + f(J) + ').');
+      const jOf = t => t < t1 ? J : t < 2 * t1 ? -J : t < tf - 2 * t1 ? 0 : t < tf - t1 ? -J : J;
+      const N = 1200, dt = tf / N; let q = 0, qd = 0, qdd = 0; const qP = [], vP = [], aP = [], jP = [];
+      for (let i = 0; i <= N; i++) { const t = i * dt, j = jOf(t + dt / 2); qP.push([t, q]); vP.push([t, qd]); aP.push([t, qdd]); jP.push([t, jOf(t)]); q += qd * dt + qdd * dt * dt / 2 + j * dt * dt * dt / 6; qd += qdd * dt + j * dt * dt / 2; qdd += j * dt; }
+      o.viz((el, ctx) => VZ.scrub(el, ctx.key, { t0: 0, t1: tf, bands: [[0, t1, '+J'], [t1, 2 * t1, '−J'], [2 * t1, tf - 2 * t1, 'cruise'], [tf - 2 * t1, tf - t1, '−J'], [tf - t1, tf, '+J']], panels: [{ series: [{ name: 'q(t)', pts: qP, dots: [[tf, D, 'D']] }] }, { series: [{ name: 'q̇(t)', pts: vP, color: '#ff9f43' }] }, { series: [{ name: 'q̈(t)', pts: aP, color: '#3ddc97' }] }, { series: [{ name: 'jerk', pts: jP, color: '#c792ea' }] }],
+        read: t => 'q = <b>' + f(VZ.at(qP, t), 5) + '</b> &nbsp; q̇ = <b>' + f(VZ.at(vP, t), 5) + '</b> &nbsp; q̈ = <b>' + f(VZ.at(aP, t), 5) + '</b>' }));
     }
   }
 });
@@ -557,6 +769,18 @@ add({
     const Jm = v.raw('Jm').trim() ? RB.vec(v.raw('Jm')) : null;
     const r = RB.twoLink({ m1, m2, l1: v.n('l1'), lc1, lc2, I1, I2, g: v.n('g'), q, dq, ddq, Jm });
     o.kv([['a', f(r.a, 6)], ['b', f(r.b, 6)], ['d', f(r.d, 6)]]);
+    o.eq([[r.D, 'D(q)'], '·', [ddq, 'q̈'], '+', [r.C, 'C(q, q̇)'], '·', [dq, 'q̇'], '+', [r.g, 'g(q)'], '=', [r.tau, 'τ']], 4);
+    { const l1 = v.n('l1'), l2 = 2 * lc2, c1 = Math.cos(q[0]), s1 = Math.sin(q[0]), c12 = Math.cos(q[0] + q[1]), s12 = Math.sin(q[0] + q[1]);
+      const E = [l1 * c1, l1 * s1], Tp = [E[0] + l2 * c12, E[1] + l2 * s12], C1 = [lc1 * c1, lc1 * s1], C2 = [E[0] + lc2 * c12, E[1] + lc2 * s12];
+      const Rm = l1 + l2, F = VZ.fig({ W: 460, H: 320, extra: [[-Rm * 0.3, -Rm * 0.45], [Rm * 0.3, Rm * 0.3]] }); const gl = Rm * 0.18;
+      F.line([-Rm * 0.3, 0], [Rm * 0.3, 0], { color: '#2a3d5c', w: 1, dash: '4 4' });
+      VZ.arm2d(F, [[0, 0], E, Tp], { color: COL.acc, w: 7 });
+      F.line(E, [E[0] + l1 * 0.35 * c1, E[1] + l1 * 0.35 * s1], { color: '#50637f', w: 1, dash: '3 3' });
+      F.arc([0, 0], 36, 0, q[0], { label: 'q₁ = ' + f(q[0] / RB.D2R, 1) + '°', lr: 26 }); F.arc(E, 30, q[0], q[0] + q[1], { label: 'q₂ = ' + f(q[1] / RB.D2R, 1) + '°', color: '#7fdbff', lr: 24 });
+      [[C1, m1, 1], [C2, m2, 2]].forEach(([c, m, i]) => { F.dot(c, { color: '#ff9f43', r: 6, label: 'm' + '₁₂'[i - 1] + ' = ' + f(m), dx: 8, dy: -8 }); F.arrow(c, [c[0], c[1] - gl], { color: '#ff6b6b', w: 2, label: 'm' + '₁₂'[i - 1] + 'g', size: 11, dx: 5, dy: 10 }); });
+      F.text([0, 0], 'τ₁ = ' + f(r.tau[0], 4), { color: COL.joint, dx: -10, dy: 26, anchor: 'end', bold: true }); F.text(E, 'τ₂ = ' + f(r.tau[1], 4), { color: COL.joint, dx: 10, dy: 24, bold: true });
+      
+      o.h('<div class="viz"><div class="vtitle">The arm at q (vertical plane, gravity along −y₀). Orange dots = centres of mass at l<sub>c1</sub>, l<sub>c2</sub>; link 2 drawn as 2·l<sub>c2</sub></div>' + F.render() + '</div>'); }
     o.mats([[r.D, 'D(q)'], [r.C, 'C(q,q̇)'], [r.g, 'g(q)']]);
     o.kv([['c₁₂₁ = c₂₁₁ = c₂₂₁ = −b sin q₂', f(r.chr.c121, 6)], ['c₁₁₂ = b sin q₂', f(r.chr.c112, 6)], ['c₁₁₁ = c₁₂₂ = c₂₁₂ = c₂₂₂', '0']]);
     o.answer('τ = D q̈ + C q̇ + g = ' + UI.vecHTML(r.tau, 5));
@@ -574,11 +798,25 @@ add({
     if (v.raw('shape') === 'box') I = RB.boxInertia(m, d[0], d[1], d[2]);
     else { const [r, h] = d; I = { Ixx: m * (3 * r * r + h * h) / 12, Iyy: m * (3 * r * r + h * h) / 12, Izz: m * r * r / 2 }; }
     o.kv([['I<sub>xx</sub>', f(I.Ixx, 6)], ['I<sub>yy</sub>', f(I.Iyy, 6)], ['I<sub>zz</sub>', f(I.Izz, 6)]]);
+    o.mat([[I.Ixx, 0, 0], [0, I.Iyy, 0], [0, 0, I.Izz]], 'I<sub>c</sub>', 6, { rl: ['x', 'y', 'z'], cl: ['x', 'y', 'z'] });
+    const box = v.raw('shape') === 'box';
+    o.viz((el, ctx) => VZ.scene(el, ctx.key, S => {
+      if (box) { const [a, b, c] = d.map(x => x / 2); const P = [[-a, -b, -c], [a, -b, -c], [a, b, -c], [-a, b, -c], [-a, -b, c], [a, -b, c], [a, b, c], [-a, b, c]];
+        [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]].forEach(([i, j]) => S.line(P[i], P[j], { color: '#7cc4ff', w: 1.5 }));
+        S.poly([P[4], P[5], P[6], P[7]], { fill: '#3ea6ff', alpha: 0.12 }); S.text([0, -b, -c], 'a = ' + f(d[0]), { color: COL.x, dy: 14 }); S.text([a, 0, -c], 'b = ' + f(d[1]), { color: COL.y, dy: 14 }); S.text([a, b, 0], 'c = ' + f(d[2]), { color: COL.z, dx: 6 }); }
+      else { const [r, h] = d; const ring = z => Array.from({ length: 25 }, (_, i) => [r * Math.cos(i / 24 * 2 * Math.PI), r * Math.sin(i / 24 * 2 * Math.PI), z]);
+        S.path(ring(-h / 2), { color: '#7cc4ff', w: 1.5 }); S.path(ring(h / 2), { color: '#7cc4ff', w: 1.5 }); [0, 6, 12, 18].forEach(i => S.line(ring(-h / 2)[i], ring(h / 2)[i], { color: '#7cc4ff', w: 1 }));
+        S.text([r, 0, 0], 'r = ' + f(r), { color: COL.mute, dx: 6 }); S.text([0, 0, h / 2], 'h = ' + f(h), { color: COL.z, dx: 6 }); }
+      const L = Math.max(...d) * 0.75; S.frame(RB.eye(4), 'c', { size: L });
+      S.text([L, 0, 0], 'I<sub>xx</sub> = ' + f(I.Ixx, 4), { color: COL.x, dy: 16 }); S.text([0, L, 0], 'I<sub>yy</sub> = ' + f(I.Iyy, 4), { color: COL.y, dy: 16 }); S.text([0, 0, L], 'I<sub>zz</sub> = ' + f(I.Izz, 4), { color: COL.z, dx: 10 });
+    }, { legend: 'Body centred on its centre of mass; each inertia is about the axis of the same colour. Thin directions give small inertia about the long axis.' }));
     if (dd) o.p('Parallel axis: add m d² = ' + f(m * dd * dd, 6) + ' to the inertia about an axis parallel to the chosen one.');
   }
 });
 
 /* ===================== 7. Control ===================== */
+const tfTxt = A => { A = Rf.simplify(A); const n = RB.fpoly(A.n, 's', 3), d = RB.fpoly(A.d, 's', 3); return d === '1' ? n : (n.includes(' ') ? '(' + n + ')' : n) + '/(' + d + ')'; };
+const pzViz = (o, poles, zeros, title, opts) => o.viz(el => VZ.pzmap(el, poles, zeros || [], Object.assign({ title }, opts || {})));
 add({
   id: 'tf', topic: 'ctrl', title: 'Transfer-function analyser (block algebra, poles, step response)',
   desc: 'Define blocks one per line (<code>G1 = 2/(s+1)</code>), then give the expression to analyse. Supports + − * / ^, <code>feedback(G, H)</code> = G/(1+GH), <code>series</code>, <code>parallel</code>. Common factors are cancelled automatically.',
@@ -607,6 +845,7 @@ add({
     o.p('Same TF, scaled so the constant term of the denominator is 1 where possible: ' + (Math.abs(A.d[A.d.length - 1]) > 1e-12 ? UI.tfHTML(Rf.make(A.n.map(x => x / A.d[A.d.length - 1]), A.d.map(x => x / A.d[A.d.length - 1]))) : '—'));
     const poles = RB.P.roots(A.d), zeros = RB.P.roots(A.n);
     const stable = poles.every(p => p[0] < -1e-9);
+    pzViz(o, poles, zeros, 'Poles × and zeros ○ of T(s): left half-plane = stable');
     o.kv([['order (zeros / poles)', ord.num + ' / ' + ord.den], ['poles', poles.map(z => RB.fc(z)).join(', ') || '—'], ['zeros', zeros.map(z => RB.fc(z)).join(', ') || '—'], ['stability', stable ? 'stable (all poles in left half-plane)' : (poles.some(p => p[0] > 1e-9) ? 'unstable' : 'marginally stable (pole on imaginary axis)')], ['DC gain T(0)', f(Rf.at0(A), 6)]]);
     if (ord.den === 2) {
       const d = A.d.map(x => x / A.d[0]); const wn = Math.sqrt(d[2]), z = d[1] / (2 * wn);
@@ -616,7 +855,8 @@ add({
       const st = RB.step(A, { amp: v.n('amp', 1), tEnd: v.raw('tEnd').trim() ? v.n('tEnd') : null });
       const fin = stable ? Rf.at0(A) * v.n('amp', 1) : null;
       o.plot([{ name: 'step response', pts: st.pts.map(p => [p.t, p.y]) }].concat(fin != null ? [{ name: 'final value', pts: [[0, fin], [st.tEnd, fin]], dash: true, color: '#8796ad' }] : []), { xlabel: 't [s]' });
-      if (stable) { const si = RB.stepInfo(st.pts, fin); o.kv([['final value', f(fin, 5)], ['overshoot', f(si.overshoot, 3) + ' %'], ['rise time 10–90 %', f(si.rise, 4)], ['settling time 2 %', f(si.settling, 4)]]); }
+      if (stable) { const si = RB.stepInfo(st.pts, fin); o.kv([['final value', f(fin, 5)], ['overshoot', f(si.overshoot, 3) + ' %'], ['rise time 10–90 %', f(si.rise, 4)], ['settling time 2 %', f(si.settling, 4)]]);
+        o.plots[o.plots.length - 1].opts.marks = [[si.tPeak, 'peak'], [si.settling, 'settled 2 %']]; o.plots[o.plots.length - 1].series[0].dots = [[si.tPeak, si.peak, f(si.peak, 4)]]; }
     } else o.warn('Improper transfer function (more zeros than poles): no step response.');
   }
 });
@@ -653,6 +893,19 @@ add({
     const ess = sys => { const e1 = Rf.at0(Rf.sub(Rf.make([1]), sys.Tr)); const e2 = Rf.at0(sys.Td); return r * e1 + d * e2; };
     const sys = build(env);
     const Tr = Rf.simplify(sys.Tr), Td = Rf.simplify(sys.Td);
+    { const hasF = !(Rf.simplify(sys.F).n.every(x => Math.abs(x) < 1e-12)), dIn = v.raw('dloc') === 'in', Hs = tfTxt(sys.H), Dg = v.raw('Dg').trim() || '1';
+      const main = [{ k: 'in', t: 'q*' }, { k: 'sum', signs: { left: '+' } }, { k: 'box', t: 'C = ' + v.raw('C').trim(), cap: '= ' + tfTxt(sys.C) }];
+      const ins = [], links = [];
+      if (hasF) main.push({ k: 'sum', signs: { left: '+' } });
+      if (dIn) main.push({ k: 'sum', signs: { left: '+' } });
+      main.push({ k: 'lab', t: 'u' }, { k: 'box', t: 'P = ' + v.raw('P').trim() });
+      if (!dIn) main.push({ k: 'sum', signs: { left: '+' } });
+      main.push({ k: 'out', t: 'q' });
+      const iP = main.findIndex(n => n.k === 'box' && n.t.startsWith('P'));
+      links.push({ from: dIn ? iP : iP + 1, to: 1, side: 'below', box: 'H = ' + Hs, sign: '−' });
+      if (hasF) links.push({ from: 0, to: 3, side: 'above', box: 'F = ' + v.raw('F').trim(), sign: '+' });
+      ins.push({ to: dIn ? (hasF ? 4 : 3) : iP + 1, side: 'above', t: 'D', box: Dg !== '1' ? Dg : null, sign: dIn ? '−' : '+' });
+      o.h('<div class="viz"><div class="vtitle">Block diagram with your blocks</div>' + VZ.diagram(main, links, ins) + '</div>'); }
     o.h('<div class="tfline">' + UI.tfHTML(Tr, 'q/q*') + '&nbsp;&nbsp;&nbsp;' + UI.tfHTML(Td, 'q/(−D)') + '</div>');
     // common-denominator form F q* − G D over N
     const N = Rf.simplify(Rf.make(Rf.add(Rf.make([1]), Rf.mul(Rf.mul(sys.C, sys.P), sys.H)).n.slice(), [1]));
@@ -670,6 +923,7 @@ add({
     void N; void comm;
     const poles = RB.P.roots(Tr.d); const stable = poles.every(p => p[0] < -1e-9);
     o.kv([['closed-loop poles', poles.map(z => RB.fc(z)).join(', ')], ['stable?', stable ? 'yes' : 'NO: the final-value theorem does not apply']]);
+    pzViz(o, poles, RB.P.roots(Tr.n), 'Closed-loop poles × and zeros ○ of q/q*');
     const e1 = Rf.at0(Rf.sub(Rf.make([1]), sys.Tr)), e2 = Rf.at0(sys.Td);
     o.steps(['e = q* − q = (1 − T<sub>r</sub>) q* + T<sub>d</sub> D', 'Final-value theorem with step inputs q*/s and D/s: e<sub>ss</sub> = lim<sub>s→0</sub> s·E(s) = (1 − T<sub>r</sub>(0))·' + f(r) + ' + T<sub>d</sub>(0)·' + f(d), '1 − T<sub>r</sub>(0) = ' + f(e1, 6) + ', T<sub>d</sub>(0) = ' + f(e2, 6)]);
     o.answer('e<sub>ss</sub> = ' + f(ess(sys), 6) + (Math.abs(ess(sys)) < 1e-9 ? ' (integral action removes the error)' : ''));
@@ -684,7 +938,8 @@ add({
     if (stable && Rf.order(Tr).num <= Rf.order(Tr).den) {
       const s1 = RB.step(Tr, { amp: r }), tEnd = s1.tEnd; const s2 = RB.step(Td, { amp: -d, tEnd });
       const n = Math.min(s1.pts.length, s2.pts.length);
-      o.plot([{ name: 'q(t) total', pts: s1.pts.slice(0, n).map((p, i) => [p.t, p.y + (s2.pts[i] ? s2.pts[i].y : 0)]) }, { name: 'q* = ' + f(r), pts: [[0, r], [tEnd, r]], dash: true, color: '#8796ad' }], { xlabel: 't [s]' });
+      const tot = s1.pts.slice(0, n).map((p, i) => [p.t, p.y + (s2.pts[i] ? s2.pts[i].y : 0)]); const fin = tot[tot.length - 1][1];
+      o.plot([{ name: 'q(t) total', pts: tot }, { name: 'from q* only', pts: s1.pts.slice(0, n).map(p => [p.t, p.y]), color: '#3ddc97', dash: true }, { name: 'from D only', pts: s2.pts.slice(0, n).map(p => [p.t, p.y]), color: '#ff6b6b', dash: true }, { name: 'q* = ' + f(r), pts: [[0, r], [tEnd, r]], dash: true, color: '#8796ad' }], { xlabel: 't [s]', hlines: [[fin, 'e_ss = ' + f(r - fin, 4), '#ffd166']] });
     }
   }
 });
@@ -733,18 +988,28 @@ add({
       o.h('<div class="tfline">' + UI.tfHTML(Rf.simplify(Gv), 'θ<sub>m</sub>/τ<sub>m</sub>') + '</div>');
     }
     const C = RB.parseTF(v.raw('ctrl'));
+    { const isV = v.raw('u') === 'V'; const main = [{ k: 'in', t: 'θ*' }, { k: 'sum', signs: { left: '+' } }, { k: 'box', t: 'C = ' + v.raw('ctrl').trim() }];
+      const links = [], ins = [];
+      if (isV) { main.push({ k: 'lab', t: 'V' }, { k: 'sum', signs: { left: '+' } }, { k: 'box', t: L > 0 ? '1/(' + f(L, 4) + 's + ' + f(R, 4) + ')' : '1/' + f(R, 4), cap: 'armature' }, { k: 'lab', t: 'i' }, { k: 'box', t: 'K_m = ' + f(Km, 4) }); }
+      main.push({ k: 'lab', t: 'τ_m' }, { k: 'sum', signs: { left: '+' } }, { k: 'box', t: '1/(' + f(J, 4) + 's + ' + f(B, 4) + ')', cap: 'J_eff, B_eff' }, { k: 'lab', t: 'θ̇_m' }, { k: 'box', t: '1/s' }, { k: 'out', t: 'θ_m' });
+      const iInt = main.length - 2, iMech = main.length - 4, iSumL = main.length - 5;
+      links.push({ from: iInt, to: 1, side: 'below', lvl: isV ? 2 : 1, sign: '−' });
+      if (isV) links.push({ from: iMech, to: 4, side: 'below', lvl: 1, box: 'K_b = ' + f(Kb, 4), sign: '−' });
+      ins.push({ to: iSumL, side: 'above', t: 'τ_l', box: '1/r = ' + f(1 / r, 4), sign: '−' });
+      o.h('<div class="viz"><div class="vtitle">Joint model with your numbers (motor side)</div>' + VZ.diagram(main, links, ins) + '</div>'); }
     const den = Rf.add(Rf.make([1]), Rf.mul(C, Gv));
     const Tr = Rf.simplify(Rf.div(Rf.mul(C, Gv), den)), Td = Rf.simplify(Rf.div(Gt, den));
     o.h('<div class="tfline">' + UI.tfHTML(Tr, 'θ<sub>m</sub>/θ*') + '&nbsp;&nbsp;&nbsp;' + UI.tfHTML(Td, 'θ<sub>m</sub>/τ<sub>l</sub>') + '</div>');
     const poles = RB.P.roots(Tr.d); const stable = poles.every(p => p[0] < -1e-9);
     o.kv([['closed-loop poles', poles.map(z => RB.fc(z)).join(', ')], ['stable?', stable ? 'yes' : 'NO']]);
+    pzViz(o, poles, RB.P.roots(Tr.n), 'Closed-loop poles of θ<sub>m</sub>/θ*');
     const ref = v.n('r'), tl = v.n('tl');
     const e = ref * Rf.at0(Rf.sub(Rf.make([1]), Tr)) - tl * Rf.at0(Td);
     o.steps(['e = θ* − θ<sub>m</sub>; at steady state θ̇ = 0 so the motor torque must balance the reflected load τ<sub>l</sub>/r', v.raw('u') === 'V' ? 'P control: K<sub>m</sub>·(K<sub>P</sub> e)/R = τ<sub>l</sub>/r ⇒ e<sub>ss</sub> = τ<sub>l</sub> R / (r K<sub>m</sub> K<sub>P</sub>) (integral action ⇒ 0)' : 'P control: K<sub>P</sub> e = τ<sub>l</sub>/r ⇒ e<sub>ss</sub> = τ<sub>l</sub>/(r K<sub>P</sub>)']);
     o.answer('e<sub>ss</sub> = ' + f(e, 6) + ' rad (motor side)' + (Math.abs(r - 1) > 1e-9 ? '; on the load side e/r = ' + f(e / r, 6) + ' rad' : ''));
     if (stable) {
       const s1 = RB.step(Tr, { amp: ref }); const s2 = RB.step(Td, { amp: tl, tEnd: s1.tEnd }); const n = Math.min(s1.pts.length, s2.pts.length);
-      o.plot([{ name: 'θ_m(t)', pts: s1.pts.slice(0, n).map((p, i) => [p.t, p.y + s2.pts[i].y]) }, { name: 'θ*', pts: [[0, ref], [s1.tEnd, ref]], dash: true, color: '#8796ad' }], { xlabel: 't [s]' });
+      o.plot([{ name: 'θ_m(t)', pts: s1.pts.slice(0, n).map((p, i) => [p.t, p.y + s2.pts[i].y]) }, { name: 'θ*', pts: [[0, ref], [s1.tEnd, ref]], dash: true, color: '#8796ad' }], { xlabel: 't [s]', hlines: [[ref - e, 'final ' + f(ref - e, 4) + ' (e_ss = ' + f(e, 4) + ')', '#ffd166']] });
     }
   }
 });
@@ -756,6 +1021,9 @@ add({
   run(v, o) {
     const [a2, a1, a0] = RB.vec(v.raw('den')); const wn = Math.sqrt(a0 / a2), z = a1 / a2 / (2 * wn); const so = RB.secondOrder(wn, z);
     o.kv([['ω<sub>n</sub>', f(wn, 5)], ['ζ', f(z, 5)], ['poles', so.poles.map(p => RB.fc(p)).join(', ')], ['ω<sub>d</sub>', f(so.wd, 5)], ['overshoot', f(so.Mp, 4) + ' %'], ['peak time', f(so.tp, 5)], ['settling 2 %', f(so.ts2, 5)]]);
+    o.vizRow([el => { VZ.pzmap(el, so.poles, [], { title: 'Poles: distance from 0 = ω<sub>n</sub>, dashed rays = constant ζ', zeta: z }); }, el => {
+      const st = RB.step(Rf.make([a0], [a2, a1, a0]), {}); el.innerHTML = '<div class="vtitle">Unit step response</div><canvas class="plot" style="height:250px"></canvas>';
+      UI.drawPlot(el.querySelector('canvas'), [{ name: 'y(t)', pts: st.pts.map(p => [p.t, p.y]), dots: z < 1 ? [[so.tp, 1 + so.Mp / 100, 'peak ' + f(1 + so.Mp / 100, 4)]] : [] }], { xlabel: 't [s]', hlines: [[1, 'final value 1'], [1.02, ''], [0.98, '']], marks: [[so.ts2, 't_s ≈ 4/(ζω_n)']].concat(z < 1 ? [[so.tp, 't_p']] : []) }); }]);
   }
 });
 
@@ -798,6 +1066,13 @@ add({
     const poles = RB.P.roots(cp), stable = poles.every(p => p[0] < -1e-9);
     o.kv([['characteristic polynomial', RB.fpoly(cp)], ['closed-loop poles', poles.map(z => RB.fc(z)).join(', ')], ['stable?', stable ? 'yes' : 'NO']].concat(Ki ? [['Routh–Hurwitz limit (B + K<sub>d</sub>)K<sub>p</sub>/J', f((B + Kd) * Kp / J, 6) + ' → K<sub>i</sub> = ' + f(Ki) + (Ki < (B + Kd) * Kp / J ? ' is below it: stable' : ' is NOT below it: unstable')]] : [['ω = √(K<sub>p</sub>/J)', f(Math.sqrt(Kp / J), 5)], ['ζ = (B + K<sub>d</sub>)/(2√(K<sub>p</sub>J))', f((B + Kd) / (2 * Math.sqrt(Kp * J)), 5)]]));
     const D = v.n('D', 0), thd = v.n('thd', 1);
+    { const umx = v.raw('umax').trim() ? v.n('umax') : 0;
+      const main = [{ k: 'in', t: 'θᵈ' }, { k: 'sum', signs: { left: '+' } }, { k: 'box', t: f(Kp, 4) + ' + ' + f(Kd, 4) + 's' + (Ki ? ' + ' + f(Ki, 4) + '/s' : ''), cap: Ki ? 'PID' : 'PD' }];
+      if (umx > 0) main.push({ k: 'box', t: 'sat ±' + f(umx), cap: 'actuator', color: '#ff9f43' });
+      main.push({ k: 'lab', t: 'u' }, { k: 'sum', signs: { left: '+' } }, { k: 'box', t: '1/(' + f(J, 4) + 's² + ' + f(B, 4) + 's)', cap: 'J s² + B s' }, { k: 'out', t: 'θ' });
+      const iP = main.length - 2, iS = main.length - 3;
+      o.h('<div class="viz"><div class="vtitle">Loop with your gains</div>' + VZ.diagram(main, [{ from: iP, to: 1, side: 'below', sign: '−' }], [{ to: iS, side: 'above', t: 'D = ' + f(D), sign: '−' }]) + '</div>');
+      pzViz(o, poles, [], 'Closed-loop poles (roots of the characteristic polynomial)', Ki ? {} : { zeta: (B + Kd) / (2 * Math.sqrt(Kp * J)) }); }
     o.answer(Ki ? 'e<sub>ss</sub> = 0 for a step reference and a constant disturbance (integral action), if the loop is stable' : 'e<sub>ss</sub> = D/K<sub>p</sub> = ' + f(D) + '/' + f(Kp, 6) + ' = <b>' + f(D / Kp, 6) + '</b> (reference error is 0: the plant has a free integrator, type 1)');
     if (!stable) return;
     const slow = Math.min(...poles.map(p => Math.abs(p[0])));
@@ -805,8 +1080,9 @@ add({
     const umax = v.raw('umax').trim() ? v.n('umax') : 0;
     const lin = simJoint({ J, B, Kp, Kd, Ki, thd, D, umax: 0, tEnd });
     const ser = [{ name: 'θ(t) linear', pts: lin.pts }, { name: 'θᵈ', pts: [[0, thd], [tEnd, thd]], dash: true, color: '#8796ad' }];
-    if (umax > 0) { const s = simJoint({ J, B, Kp, Kd, Ki, thd, D, umax, tEnd }); ser.splice(1, 0, { name: 'θ(t) with |u| ≤ ' + f(umax), pts: s.pts }); o.note('Peak controller output without saturation: ' + f(Math.max(...lin.us.map(p => Math.abs(p[1]))), 4) + ' (limit ' + f(umax) + '). Saturation clips the input, so the rise is much slower; the final value is unchanged while the limit can hold D.'); }
+    let satS = null; if (umax > 0) { const s = simJoint({ J, B, Kp, Kd, Ki, thd, D, umax, tEnd }); satS = s; ser.splice(1, 0, { name: 'θ(t) with |u| ≤ ' + f(umax), pts: s.pts }); o.note('Peak controller output without saturation: ' + f(Math.max(...lin.us.map(p => Math.abs(p[1]))), 4) + ' (limit ' + f(umax) + '). Saturation clips the input, so the rise is much slower; the final value is unchanged while the limit can hold D.'); }
     o.plot(ser, { xlabel: 't [s]' });
+    o.plot([{ name: 'u(t) linear', pts: lin.us }].concat(satS ? [{ name: 'u(t) saturated', pts: satS.us, color: '#ff9f43' }] : []), { xlabel: 't [s]  (controller output u)', hlines: umax > 0 ? [[umax, '+u_max', '#ff6b6b'], [-umax, '−u_max', '#ff6b6b'], [D, 'D (needed to hold)', '#8796ad']] : [[D, 'D (needed to hold)', '#8796ad']] });
     o.note('Derivative acts on −θ̇ (no derivative kick from the step); the step response is the same as the transfer-function model otherwise.');
   }
 });
@@ -839,8 +1115,11 @@ add({
       const k1 = fx(t, x), k2 = fx(t + dt / 2, [x[0] + dt / 2 * k1[0], x[1] + dt / 2 * k1[1]]), k3 = fx(t + dt / 2, [x[0] + dt / 2 * k2[0], x[1] + dt / 2 * k2[1]]), k4 = fx(t + dt, [x[0] + dt * k3[0], x[1] + dt * k3[1]]);
       x = [x[0] + dt / 6 * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]), x[1] + dt / 6 * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1])]; }
     o.answer('max |e| over the second half of the run = ' + f(emax, 6) + ' rad' + (emax < 1e-4 ? ' (perfect tracking)' : ''));
-    o.plot([{ name: 'θ(t)', pts: P1 }, { name: 'θ_d(t)', pts: P2, dash: true, color: '#8796ad' }], { xlabel: 't [s]' });
-    o.plot([{ name: 'tracking error e = θ_d − θ', pts: E }], { xlabel: 't [s]' });
+    o.h('<div class="viz"><div class="vtitle">Computed-torque loop: outer PD on the error, inner loop cancels the model</div>' + VZ.diagram([{ k: 'in', t: 'θd, θ̇d, θ̈d' }, { k: 'box', t: 'v = θ̈d + ' + f(Kv, 4) + 'ė + ' + f(Kp, 5) + 'e', cap: 'outer loop' }, { k: 'lab', t: 'v' }, { k: 'box', t: 'τ = ' + f(mh * l * l, 4) + 'v + ' + f(mh * g * l, 4) + 'cos θ', cap: 'inner loop (model m̂)', color: '#c792ea' }, { k: 'lab', t: 'τ' }, { k: 'box', t: f(m * l * l, 4) + 'θ̈ + ' + f(m * g * l, 4) + 'cos θ = τ', cap: 'real link (m)', color: '#ff9f43' }, { k: 'out', t: 'θ, θ̇' }],
+      [{ from: 5, to: 1, side: 'below', lvl: 2, t: 'θ, θ̇' }, { from: 5, to: 3, side: 'below', lvl: 1, t: 'θ' }]) + '</div>');
+    o.viz((el, ctx) => VZ.scrub(el, ctx.key, { t0: 0, t1: T, start: 0.1, panels: [{ series: [{ name: 'θ(t)', pts: P1 }, { name: 'θ_d(t)', pts: P2, dash: true, color: '#8796ad' }] }, { series: [{ name: 'e = θ_d − θ', pts: E, color: '#ff6b6b' }] }],
+      read: t => 'θ = <b>' + f(VZ.at(P1, t), 5) + '</b> &nbsp; θ<sub>d</sub> = <b>' + f(VZ.at(P2, t), 5) + '</b> &nbsp; e = <b>' + f(VZ.at(E, t), 5) + '</b>',
+      side: t => { const th = VZ.at(P1, t), td = VZ.at(P2, t); const F = VZ.fig({ W: 220, H: 220, extra: [[-1.2, -1.2], [1.2, 1.2]] }); F.line([0, 0], [Math.cos(td), Math.sin(td)], { color: '#8796ad', w: 3, dash: '5 4' }); F.line([0, 0], [Math.cos(th), Math.sin(th)], { color: COL.acc, w: 6 }); F.dot([Math.cos(th), Math.sin(th)], { color: '#ff9f43', r: 7, label: 'm' }); F.dot([0, 0], { color: COL.joint, r: 6 }); F.arrow([0.9, 0.9], [0.9, 0.6], { color: '#ff6b6b', label: 'g', size: 11 }); return '<div class="vtitle">link at t (dashed = θ<sub>d</sub>)</div>' + F.render(220, 220); } }));
   }
 });
 
@@ -865,8 +1144,9 @@ add({
     const rows = [c.filter((_, i) => i % 2 === 0), c.filter((_, i) => i % 2 === 1)]; const w = rows[0].length; rows[1] = rows[1].concat(Array(w - rows[1].length).fill(0));
     for (let k = 2; k <= n; k++) { const a = rows[k - 2], b = rows[k - 1]; const p = Math.abs(b[0]) < 1e-12 ? 1e-9 : b[0]; const r = []; for (let j = 0; j < w - 1; j++) r.push((p * a[j + 1] - a[0] * b[j + 1]) / p); r.push(0); rows.push(r); }
     const first = rows.map(r => r[0]); let changes = 0; for (let i = 1; i < first.length; i++) if (Math.sign(first[i]) !== Math.sign(first[i - 1])) changes++;
-    o.h('<table class="grid"><tr><th></th>' + Array(w).fill(0).map((_, j) => '<th>col ' + (j + 1) + '</th>').join('') + '</tr>' + rows.map((r, i) => '<tr><th>s<sup>' + (n - i) + '</sup></th>' + r.map(x => '<td>' + f(x, 5) + '</td>').join('') + '</tr>').join('') + '</table>');
+    o.h('<table class="grid routh"><tr><th></th>' + Array(w).fill(0).map((_, j) => '<th>col ' + (j + 1) + (j ? '' : ' (signs decide)') + '</th>').join('') + '</tr>' + rows.map((r, i) => '<tr><th>s<sup>' + (n - i) + '</sup></th>' + r.map((x, j) => '<td' + (j ? '' : ' class="' + (x > 0 ? 'pos' : 'neg') + '"') + '>' + f(x, 5) + (j ? '' : (x > 0 ? ' +' : ' −') + (i && Math.sign(x) !== Math.sign(rows[i - 1][0]) ? ' ⚠ sign change' : '')) + '</td>').join('') + '</tr>').join('') + '</table>');
     const roots = RB.P.roots(c);
+    pzViz(o, roots, [], 'Roots of the polynomial');
     o.kv([['polynomial', RB.fpoly(c)], ['roots', roots.map(z => RB.fc(z)).join(', ')], ['sign changes in the first column', changes + ' → ' + changes + ' root(s) in the right half-plane']].concat(n === 3 ? [['3rd order test a₂a₁ &gt; a₃a₀', f(c[1] * c[2], 6) + (c[1] * c[2] > c[0] * c[3] ? ' &gt; ' : ' ≤ ') + f(c[0] * c[3], 6)]] : []));
     o.answer(changes === 0 && c.every(x => x > 0) ? 'Stable' : 'Not asymptotically stable');
     const sc = v.raw('scan').trim();
@@ -878,6 +1158,9 @@ add({
       for (let i = 0; i <= N; i++) { const x = a + (b - a) * i / N; const s = st(x); if (prev !== null && s !== prev.s) { const e = edge(prev.x, x); if (s) start = e; else { ivs.push([start, e]); start = null; } } else if (prev === null && s) start = x; prev = { x, s }; }
       if (start !== null) ivs.push([start, b]);
       o.answer('Stable for ' + name + ' in ' + (ivs.length ? ivs.map(([p, q]) => '(' + f(p, 5) + ', ' + f(q, 5) + ')').join(' ∪ ') : 'no part of') + ' (scanned ' + f(a) + ' … ' + f(b) + ')');
+      const mr = []; for (let i = 0; i <= 300; i++) { const x = a + (b - a) * i / 300; const e2 = Object.assign({}, env); e2[name] = Rf.make([x]); const rr = RB.P.roots(coeffs(e2)); mr.push([x, Math.max(...rr.map(p => p[0]))]); }
+      const cur = RB.num(String(Rf.at0(env[name])));
+      o.plot([{ name: 'largest real part of the roots', pts: mr, dots: [[cur, mr.reduce((b2, p) => Math.abs(p[0] - cur) < Math.abs(b2[0] - cur) ? p : b2)[1], name + ' now']] }], { xlabel: name + ' (stable where the curve is below 0)', bands: ivs.map(([p, q]) => [p, q, 'stable']), hlines: [[0, 'stability limit', '#ff6b6b']] });
     }
   }
 });
@@ -903,6 +1186,8 @@ add({
       rowsT.push('<tr><td>' + f(r) + '</td><td>' + UI.matHTML(D, '', 4) + '</td><td>' + f(Math.max(Math.abs(D[0][1] / D[0][0]), Math.abs(D[1][0] / D[1][1])), 4) + '</td><td>' + f(nrm(cpl), 5) + '</td><td>' + f(nrm(diag), 5) + '</td><td>' + f(nrm(cpl) / nrm(diag) * 100, 3) + ' %</td></tr>');
     }
     o.h('<table class="grid"><tr><th>r</th><th>D̃(q)</th><th>max |off-diag/diag|</th><th>‖τ<sub>cpl</sub>‖</th><th>‖diag(D̃)q̈‖</th><th>coupling share</th></tr>' + rowsT.join('') + '</table>');
+    const shares = rs.map(r => { const t = RB.twoLink({ m1, m2, l1: v.n('l1'), lc1, lc2, I1, I2, g: 0, q, dq, ddq, Jm: [J1 * r * r, J2 * r * r] }); const D = t.D; const cpl = [D[0][1] * ddq[1] + t.Cdq[0], D[1][0] * ddq[0] + t.Cdq[1]], dg = [D[0][0] * ddq[0], D[1][1] * ddq[1]]; return Math.hypot(...cpl) / Math.hypot(...dg) * 100; });
+    o.h('<div class="viz"><div class="vtitle">Coupling share of the torque for each gear ratio</div>' + VZ.bars(rs.map((r, i) => ['r = ' + f(r), shares[i], shares[i] > 20 ? '#ff6b6b' : shares[i] > 5 ? '#ffd166' : '#3ddc97', f(shares[i], 3) + ' %'])) + '</div>');
     o.answer('Higher gear ratio ⇒ the motor term J<sub>m</sub>r² dominates the diagonal ⇒ coupling is a small share of the torque ⇒ each joint behaves like an independent SISO system J<sub>eff</sub>s² + B<sub>eff</sub>s.');
   }
 });
@@ -914,12 +1199,38 @@ const camInputs = [
   { id: 'or', label: 'o_r (pix)', type: 'num', def: '250' }, { id: 'oc', label: 'o_c (pix)', type: 'num', def: '250' }
 ];
 const camOf = v => ({ lambda: v.n('lam'), ax: v.n('ax'), ay: v.n('ay'), or: v.n('or'), oc: v.n('oc') });
+/* 3D view: camera at pose Tc (in base), points P (base), rays from the optical centre */
+/* similar triangles, side view (schematic, not to scale). L = {img, lam, Z, S}; unknown entry gets highlighted */
+function simTri(L, unknown, title) {
+  const F = VZ.fig({ W: 440, H: 230, margin: 22 }); const a = 1, b = 4.2, hi = 0.55, ho = hi * b / a;
+  F.line([-0.3, 0], [b + 0.4, 0], { color: '#3a5070', w: 1, dash: '4 4' });
+  F.line([a, -hi / 2], [a, hi / 2], { color: '#7cc4ff', w: 4 }); F.line([b, -ho / 2], [b, ho / 2], { color: '#ff9f43', w: 5 });
+  F.line([0, 0], [b, ho / 2], { color: '#c9d6ea', w: 1.2 }); F.line([0, 0], [b, -ho / 2], { color: '#c9d6ea', w: 1.2 });
+  F.dot([0, 0], { color: COL.joint, r: 5, label: 'optical centre', dy: 18, dx: -10, size: 11 });
+  const hl = k => k === unknown ? '#3ddc97' : COL.mute;
+  F.dim([0, -ho / 2 - 0.15], [a, -ho / 2 - 0.15], 'λ = ' + L.lam, { off: 0, color: hl('lam'), lcolor: hl('lam') });
+  F.dim([0, -ho / 2 - 0.55], [b, -ho / 2 - 0.55], 'Z = ' + L.Z, { off: 0, color: hl('Z'), lcolor: hl('Z'), bold: unknown === 'Z' });
+  F.text([a, hi / 2], 'image Δ = ' + L.img, { color: '#7cc4ff', dy: -8, anchor: 'middle', size: 12 });
+  F.text([b, ho / 2], 'real size ' + L.S, { color: unknown === 'S' ? '#3ddc97' : '#ff9f43', dy: -8, anchor: 'middle', size: 12, bold: unknown === 'S' });
+  return '<div class="viz"><div class="vtitle">' + (title || 'Similar triangles: size / Z = Δ / λ (schematic, not to scale)') + '</div>' + F.render() + '</div>';
+}
+function camScene(o, Tc, pts, opts) { o.viz((el, ctx) => camDraw(el, ctx.key, Tc, pts, opts)); }
+function camDraw(el, key, Tc, pts, opts) {
+  opts = opts || {};
+  VZ.scene(el, key, S => {
+    const ext = Math.max(1e-6, ...pts.map(p => Math.hypot(...v3.sub(p.p, RB.pof(Tc)))));
+    if (opts.base) { S.frame(RB.eye(4), 'B', { rel: 0.2 }); S.ground(); }
+    const cam = VZ.camera(S, Tc, ext * 0.25, { label: 'c' });
+    pts.forEach((p, i) => { S.line(cam.o, p.p, { color: p.color || COL.target, w: 1, dash: true, alpha: 0.6 }); S.pt(p.p, { color: p.color || VZ.PAL[(i + 1) % 8], label: p.label }); });
+    if (opts.extra) opts.extra(S, ext);
+  }, { pitch: 18, yaw: opts.yaw != null ? opts.yaw : 210, legend: opts.legend || 'Camera: x red, y green, z (optical axis) blue; the blue pyramid is the field of view with the image plane drawn in front. Dashed = rays through the optical centre.' });
+}
 add({
   id: 'proj', topic: 'vis', title: 'Project 3D points to pixels (pinhole camera)',
   desc: 'u = λx/z, v = λy/z (mm on the image plane). Course convention: r = o<sub>r</sub> − α<sub>x</sub>u, c = o<sub>c</sub> − α<sub>y</sub>v (−u/s<sub>x</sub> = r − o<sub>r</sub>). Older exams (OpenCV style) use r = o<sub>r</sub> + f<sub>x</sub>x/z; both are shown. Points can be given in the camera frame or in a world/base frame with the camera pose T (camera expressed in world).',
   inputs: camInputs.concat([
-    { id: 'pts', label: 'Points (x y z per line)', type: 'area', rows: 4, def: '-0.1 -0.1 1\n0.2 -0.1 1\n0.2 0.2 1\n-0.1 0.2 1' },
-    { id: 'T', label: 'Optional camera pose T_c^b (4×4): points above are then in frame b', type: 'area', rows: 4, def: '' },
+    { id: 'pts', label: 'Points (one per row: x y z)', type: 'area', ed: 'mat', optional: false, cl: ['x', 'y', 'z'], rl: i => 'P' + (i + 1), rows: 4, def: '-0.1 -0.1 1\n0.2 -0.1 1\n0.2 0.2 1\n-0.1 0.2 1' },
+    { id: 'T', label: 'Optional camera pose T_c^b (4×4): points above are then in frame b', type: 'area', ed: 'mat', quick: [['I4', '4×4 identity']], rows: 4, def: '' },
     { id: 'unit', label: 'Point units → mm factor (1000 if points are in m and λ in mm)', type: 'num', def: '1' }
   ]),
   presets: [
@@ -940,6 +1251,9 @@ add({
     });
     o.h(html + '</table>');
     if (T) o.note('Camera-frame coordinates: P<sub>c</sub> = (T<sub>c</sub><sup>b</sup>)⁻¹ P<sub>b</sub> = [Rᵀ, −Rᵀt] P<sub>b</sub>.');
+    const pcs = rows.map(p => Ti ? RB.mul(Ti, [...p, 1]).slice(0, 3) : p), pix = pcs.map(pc => RB.project(pc.map(x => x * k), cam, 'course'));
+    o.vizRow([el => { el.innerHTML = VZ.image(cam, pix.map((q, i) => ({ k: 'pt', p: [q.r, q.c], label: 'P' + (i + 1) + ' (' + f(q.r, 0) + ', ' + f(q.c, 0) + ')', color: VZ.PAL[(i + 1) % 8] })), { size: [Math.max(2 * cam.or, ...pix.map(q => q.r + 10)), Math.max(2 * cam.oc, ...pix.map(q => q.c + 10))] }); },
+      (el, ctx) => { el.innerHTML = '<div class="vtitle">3D: camera and points</div><div></div>'; camDraw(el.lastChild, ctx.key, T || RB.eye(4), rows.map((p, i) => ({ p, label: 'P' + (i + 1), color: VZ.PAL[(i + 1) % 8] })), { base: !!T }); }]);
   }
 });
 add({
@@ -947,9 +1261,9 @@ add({
   desc: 'x = (r − o<sub>r</sub>)·z/f<sub>x</sub> with the sign of the chosen convention (course: x = −(r − o<sub>r</sub>) s<sub>x</sub> z/λ). Optional camera pose T maps the result to the base frame: P<sub>b</sub> = T P<sub>c</sub>.',
   inputs: camInputs.concat([
     { id: 'conv', label: 'Convention', type: 'select', opts: [['course', 'course: r = o_r − α_x u'], ['plus', 'OpenCV: r = o_r + f_x x/z']], def: 'plus' },
-    { id: 'px', label: 'Pixels (r c per line)', type: 'area', rows: 3, def: '270 140\n270 390\n420 140' },
+    { id: 'px', label: 'Pixels (one per row: r c)', type: 'area', ed: 'mat', optional: false, cl: ['r', 'c'], rl: i => '#' + (i + 1), rows: 3, def: '270 140\n270 390\n420 140' },
     { id: 'z', label: 'Depth z (camera frame)', type: 'num', def: '1' },
-    { id: 'T', label: 'Optional camera pose T_c^b (4×4)', type: 'area', rows: 4, def: '' }
+    { id: 'T', label: 'Optional camera pose T_c^b (4×4)', type: 'area', ed: 'mat', quick: [['I4', '4×4 identity']], rows: 4, def: '' }
   ]),
   presets: [
     { id: 'e17p42', name: 'Exam 2017 P4.2: image points at z = 1 m (f = 500 px)', vals: { lam: '1', ax: '500', ay: '500', or: '320', oc: '240', conv: 'plus', px: '270 140\n270 390\n420 140', z: '1', T: '' }, expect: 'p0 = (−0.1, −0.2, 1), px = (−0.1, 0.3, 1), py = (0.2, −0.2, 1)' },
@@ -961,8 +1275,11 @@ add({
     let T = null; if (v.raw('T').trim()) T = RB.mat(v.raw('T'));
     const rows = v.raw('px').split('\n').map(l => l.trim()).filter(l => l).map(RB.vec);
     let html = '<table class="grid"><tr><th>pixel (r, c)</th><th>u, v</th><th>P camera</th>' + (T ? '<th>P base = T·P</th>' : '') + '</tr>';
-    for (const [r, c] of rows) { const b = RB.backproject(r, c, z, cam, conv); const pc = [b.x, b.y, z]; html += '<tr><td>' + f(r) + ', ' + f(c) + '</td><td>' + f(b.u) + ', ' + f(b.v) + '</td><td><b>' + UI.vecHTML(pc) + '</b></td>' + (T ? '<td><b>' + UI.vecHTML(RB.mul(T, [...pc, 1]).slice(0, 3)) + '</b></td>' : '') + '</tr>'; }
+    const P3 = [];
+    for (const [r, c] of rows) { const b = RB.backproject(r, c, z, cam, conv); const pc = [b.x, b.y, z]; P3.push(T ? RB.mul(T, [...pc, 1]).slice(0, 3) : pc); html += '<tr><td>' + f(r) + ', ' + f(c) + '</td><td>' + f(b.u) + ', ' + f(b.v) + '</td><td><b>' + UI.vecHTML(pc) + '</b></td>' + (T ? '<td><b>' + UI.vecHTML(RB.mul(T, [...pc, 1]).slice(0, 3)) + '</b></td>' : '') + '</tr>'; }
     o.h(html + '</table>');
+    o.h('<div class="vrow"><div class="viz">' + VZ.image(cam, rows.map(([r, c], i) => ({ k: 'pt', p: [r, c], label: '#' + (i + 1) + ' (' + f(r) + ', ' + f(c) + ')', color: VZ.PAL[(i + 1) % 8] })), { conv, size: [Math.max(2 * cam.or, ...rows.map(q => q[0] + 10)), Math.max(2 * cam.oc, ...rows.map(q => q[1] + 10))] }) + '</div></div>');
+    camScene(o, T || RB.eye(4), P3.map((p, i) => ({ p, label: '#' + (i + 1) + ' ' + UI.vecHTML(p, 3), color: VZ.PAL[(i + 1) % 8] })), { base: !!T });
   }
 });
 add({
@@ -984,8 +1301,11 @@ add({
     const cam = camOf(v); const [r1, c1] = RB.vec(v.raw('p1')), [r2, c2] = RB.vec(v.raw('p2'));
     const dr = r2 - r1, dc = c2 - c1; const dpx = Math.hypot(dr, dc); const dxm = dr / cam.ax, dym = dc / cam.ay; const dmm = Math.hypot(dxm, dym);
     o.kv([['Δr, Δc (pix)', f(dr) + ', ' + f(dc)], ['pixel distance √(Δr² + Δc²)', f(dpx, 4) + ' pix'], ['Δx = Δr/α<sub>x</sub>, Δy = Δc/α<sub>y</sub> (mm)', f(dxm, 5) + ', ' + f(dym, 5)], ['image-plane distance', f(dmm, 5) + ' mm'], ['direction angle atan2(Δy, Δx)', deg(Math.atan2(dym, dxm) * RB.R2D)]]);
-    if (v.raw('Z').trim()) { const Z = v.n('Z'); o.answer('Real distance = Δ<sub>mm</sub> · Z/λ = ' + f(dmm * Z / cam.lambda, 5) + ' (units of Z)'); }
-    if (v.raw('S').trim()) { const S = v.n('S'); o.answer('Depth Z = λ · S/Δ<sub>mm</sub> = ' + f(cam.lambda * S / dmm, 5) + ' (units of S)'); }
+    let Zs = '?', Ss = '?', unk = null;
+    if (v.raw('Z').trim()) { const Z = v.n('Z'); o.answer('Real distance = Δ<sub>mm</sub> · Z/λ = ' + f(dmm * Z / cam.lambda, 5) + ' (units of Z)'); Zs = f(Z, 4); Ss = f(dmm * Z / cam.lambda, 4); unk = 'S'; }
+    if (v.raw('S').trim()) { const S = v.n('S'); o.answer('Depth Z = λ · S/Δ<sub>mm</sub> = ' + f(cam.lambda * S / dmm, 5) + ' (units of S)'); Ss = f(S, 4); Zs = f(cam.lambda * S / dmm, 4); unk = 'Z'; }
+    o.h('<div class="vrow"><div class="viz">' + VZ.image(cam, [{ k: 'seg', a: [r1, c1], b: [r2, c2], color: '#ff9f43', label: f(dpx, 4) + ' pix = ' + f(dmm, 4) + ' mm' }, { k: 'seg', a: [r1, c1], b: [r2, c1], color: '#ff6b6b', w: 1.2, dash: true, label: 'Δr ' + f(dr) }, { k: 'seg', a: [r2, c1], b: [r2, c2], color: '#3ddc97', w: 1.2, dash: true, label: 'Δc ' + f(dc) }, { k: 'pt', p: [r1, c1], label: 'A', color: '#ff9f43' }, { k: 'pt', p: [r2, c2], label: 'B', color: '#ff9f43' }], { size: [Math.max(2 * cam.or, r1 + 10, r2 + 10), Math.max(2 * cam.oc, c1 + 10, c2 + 10)] }) + '</div>' +
+      simTri({ img: f(dmm, 4) + ' mm', lam: f(cam.lambda) + ' mm', Z: Zs, S: Ss }, unk) + '</div>');
   }
 });
 add({
@@ -1007,6 +1327,8 @@ add({
     const scale = ds / dmm; const Z = cam.lambda * scale;
     const Px = (rb - cam.or) / cam.ax * scale, Py = (cb - cam.oc) / cam.ay * scale;
     o.steps(['Pixels: √(' + f(dr) + '² + ' + f(dc) + '²) = <b>' + f(dpx, 2) + ' pix</b>', 'Image plane: √((' + f(dr) + '/' + f(cam.ax) + ')² + (' + f(dc) + '/' + f(cam.ay) + ')²) = <b>' + f(dmm, 4) + ' mm</b>', 'Real distance: ' + f(v.n('v')) + ' km/h = ' + f(v.n('v') / 3.6, 4) + ' m/s × ' + f(v.n('dt')) + ' s = <b>' + f(ds, 4) + ' m</b>', 'Scale Δs/Δ<sub>mm</sub> = ' + f(scale, 4) + ' m per mm (same in x and y)', 'Altitude Z = λ·scale = <b>' + f(Z, 4) + ' m</b>', 'Take-off point: x = (r<sub>b</sub> − o<sub>r</sub>)/α<sub>x</sub>·scale = ' + f(Px, 4) + ' m, y = (c<sub>b</sub> − o<sub>c</sub>)/α<sub>y</sub>·scale = ' + f(Py, 4) + ' m']);
+    o.h('<div class="vrow"><div class="viz">' + VZ.image(cam, [{ k: 'arrow', a: [r1, c1], b: [r2, c2], color: '#ff9f43', label: 'car moved ' + f(dpx, 1) + ' pix' }, { k: 'pt', p: [r1, c1], label: 'car t₁', color: '#ff9f43' }, { k: 'pt', p: [r2, c2], label: 'car t₂', color: '#ff9f43' }, { k: 'pt', p: [rb, cb], label: 'H take-off', color: '#3ddc97' }, { k: 'seg', a: [cam.or, cam.oc], b: [rb, cb], color: '#3ddc97', w: 1.2, dash: true }]) + '</div>' +
+      simTri({ img: f(dmm, 4) + ' mm', lam: f(cam.lambda) + ' mm', Z: f(Z, 4) + ' m', S: f(ds, 4) + ' m' }, 'Z', 'Altitude from similar triangles: Z = λ · Δs / Δ<sub>mm</sub> (schematic)') + '</div>');
     o.answer('Course solution (plugs in (p<sub>b</sub> − o) directly): P = [' + f(Px, 2) + ', ' + f(Py, 2) + ', ' + f(Z, 2) + '] m');
     o.answer('Reading the figure (r points left, c up; x<sub>b</sub> right, y<sub>b</sub> up, z<sub>b</sub> up): camera seen from H = [' + f(Px, 2) + ', ' + f(-Py, 2) + ', ' + f(Z, 2) + '] m');
     o.note('The two differ only in the sign of y. H sits at c = ' + f(cb) + (cb < cam.oc ? ' (below' : ' (above') + ' the principal point) and y<sub>b</sub> points up, so the camera is ' + (cb < cam.oc ? 'above' : 'below') + ' H in y<sub>b</sub>: geometric y = ' + f(-Py, 2) + ' m. The exercise solution PDF prints ' + f(Py, 2) + ' m. In the re-exam these are options C and B; no answer key was found.');
@@ -1018,14 +1340,25 @@ add({
   inputs: [
     { id: 'B', label: 'Baseline B', type: 'num', def: '0.1' }, { id: 'l1', label: 'λ₁', type: 'num', def: '1' }, { id: 'l2', label: 'λ₂', type: 'num', def: '1' },
     { id: 'uv1', label: '(u₁, v₁) camera 1', type: 'text', def: '0.05 0' }, { id: 'uv2', label: '(u₂, v₂) camera 2', type: 'text', def: '-0.05 0' },
-    { id: 'T', label: 'Optional pose of camera 1 in base, T_c1^B (4×4)', type: 'area', rows: 4, def: '1 0 0 0.4\n0 -1 0 0.2\n0 0 -1 1\n0 0 0 1' }
+    { id: 'T', label: 'Optional pose of camera 1 in base, T_c1^B (4×4)', type: 'area', ed: 'mat', quick: [['I4', '4×4 identity']], rows: 4, def: '1 0 0 0.4\n0 -1 0 0.2\n0 0 -1 1\n0 0 0 1' }
   ],
   presets: [{ id: 'e20p43s', name: 'Exam 2020 P4.3', vals: { B: '0.1', l1: '1', l2: '1', uv1: '0.05 0', uv2: '-0.05 0', T: '1 0 0 0.4\n0 -1 0 0.2\n0 0 -1 1\n0 0 0 1' }, expect: 'z = 1 m, P_c1 = (0.05, 0, 1), P_B = (0.45, 0.2, 0)' }],
   run(v, o) {
     const B = v.n('B'), l1 = v.n('l1'), l2 = v.n('l2'); const [u1, v1] = RB.vec(v.raw('uv1')), [u2] = RB.vec(v.raw('uv2'));
     const z = B / (u1 / l1 - u2 / l2); const P = [u1 * z / l1, v1 * z / l1, z];
     o.answer('z = ' + f(z, 6) + ', P<sub>c1</sub> = ' + UI.vecHTML(P));
-    if (v.raw('T').trim()) { const T = RB.mat(v.raw('T')); o.answer('P<sub>B</sub> = T·P<sub>c1</sub> = ' + UI.vecHTML(RB.mul(T, [...P, 1]).slice(0, 3))); }
+    { const wx = Math.max(B * 1.5, Math.abs(P[0]) * 1.3, z * 0.35); const F = VZ.fig({ W: 460, H: 300, equal: false, extra: [[-wx, -z * 0.08], [B + wx, z * 1.08]] }); const ip = Math.max(z * 0.28, 1e-9); // image planes drawn at depth ip (schematic)
+      const x1i = u1 / l1 * ip, x2i = B + u2 / l2 * ip;
+      F.line([-wx, ip], [B + wx, ip], { color: '#2f4d75', w: 1, dash: '4 4', nofit: true }); F.text([-wx, ip], 'image planes (drawn closer)', { color: COL.mute, size: 10, dx: 4, dy: -5 });
+      F.line([0, 0], P.slice(0, 1).concat([z]), { color: '#3ea6ff', w: 1.4 }); F.line([B, 0], [P[0], z], { color: '#ff9f43', w: 1.4 });
+      F.dot([0, 0], { color: '#3ea6ff', r: 6, label: 'camera 1', dy: 16, dx: -8, anchor: 'end' }); F.dot([B, 0], { color: '#ff9f43', r: 6, label: 'camera 2', dy: 16 });
+      F.dot([x1i, ip], { color: '#3ea6ff', r: 3.5, label: 'u₁ = ' + f(u1, 4), dx: -8, anchor: 'end', size: 11 }); F.dot([x2i, ip], { color: '#ff9f43', r: 3.5, label: 'u₂ = ' + f(u2, 4), size: 11 });
+      F.dot([P[0], z], { color: '#3ddc97', r: 6, label: 'P (x = ' + f(P[0], 4) + ', z = ' + f(z, 4) + ')' });
+      F.dim([0, 0], [B, 0], 'B = ' + f(B), { off: -26 }); F.dim([B + wx * 0.7, 0], [B + wx * 0.7, z], 'z = ' + f(z, 4), { off: -10, color: '#3ddc97', lcolor: '#3ddc97' });
+      o.h('<div class="viz"><div class="vtitle">Top view (x right, depth z up): disparity u₁/λ₁ − u₂/λ₂ = B/z</div>' + F.render() + '</div>'); }
+    if (v.raw('T').trim()) { const T = RB.mat(v.raw('T')); const PB = RB.mul(T, [...P, 1]).slice(0, 3); o.answer('P<sub>B</sub> = T·P<sub>c1</sub> = ' + UI.vecHTML(PB));
+      o.eq([[T, 'T<sub>c1</sub><sup>B</sup>'], '·', [[...P, 1], 'P<sub>c1</sub>'], '=', [[...PB, 1], 'P<sub>B</sub>']]);
+      camScene(o, T, [{ p: PB, label: 'P', color: '#3ddc97' }], { base: true, extra: (S, ext) => { const T2 = RB.mul(T, RB.H(RB.eye(3), [B, 0, 0])); VZ.camera(S, T2, ext * 0.25, { label: 'c2', color: '#ff9f43' }); S.line(RB.pof(T2), PB, { color: '#ff9f43', w: 1, dash: true }); } }); }
   }
 });
 add({
@@ -1048,7 +1381,16 @@ add({
     const P0 = RB.vec(v.raw('P0')), P1 = RB.vec(v.raw('P1')), P2 = RB.vec(v.raw('P2'));
     const F = RB.frame3(P0, P1, P2, v.raw('mode'));
     o.steps(['x = (P1 − P0)/|P1 − P0| = ' + UI.vecHTML(F.vx), 'y = ' + UI.vecHTML(F.vy), 'z = ' + UI.vecHTML(F.vz)]);
-    o.mat(F.H, 'T<sub>task</sub><sup>B</sup>');
+    o.mat(F.H, 'T<sub>task</sub><sup>B</sup>', null, { cl: H4 });
+    const vis = { cam: null, obj: null };
+    o.viz((el, ctx) => VZ.scene(el, ctx.key, S => {
+      S.frame(RB.eye(4), 'B', { rel: 0.22 }); S.ground();
+      [[P0, 'P0'], [P1, v.raw('mode') === 'axes' ? 'Px' : 'P1'], [P2, v.raw('mode') === 'axes' ? 'Py' : 'P2']].forEach(([q, l], i) => S.pt(q, { color: VZ.PAL[i + 1], label: l }));
+      S.line(P0, P1, { color: COL.x, w: 1, dash: true }); S.line(P0, P2, { color: COL.y, w: 1, dash: true });
+      S.frame(F.H, 'task', { size: Math.max(RB.norm(RB.sub(P1, P0)), 0.05) * 0.8, name: 'task frame' });
+      if (vis.cam) { VZ.camera(S, vis.cam, 0.15, { label: 'C' }); }
+      if (vis.obj) { S.pt(vis.obj, { color: '#3ddc97', label: 'object', r: 6 }); if (vis.cam) S.line(RB.pof(vis.cam), vis.obj, { color: '#3ddc97', w: 1, dash: true }); }
+    }, { legend: 'Taught points, the task frame they define' + (v.raw('img').trim() ? ', and the camera pose T<sub>C</sub><sup>B</sup> = T<sub>task</sub><sup>B</sup>(T<sub>task</sub><sup>C</sup>)⁻¹ with the object.' : '.') }));
     if (v.raw('mode') === 'axes' && F.orthErr > 1e-3) o.warn('x·y = ' + f(F.orthErr) + ': the taught axes are not exactly perpendicular.');
     if (v.raw('img').trim() && v.raw('cam').trim()) {
       const [fx, fy, orr, occ, z] = RB.vec(v.raw('cam'));
@@ -1056,10 +1398,13 @@ add({
       const pts = v.raw('img').split('\n').map(l => l.trim()).filter(l => l).map(RB.vec).map(([r, c]) => { const b = RB.backproject(r, c, z, cam, 'plus'); return [b.x, b.y, z]; });
       o.p('Camera-frame points: ' + pts.map((p, i) => ['P0', 'Px', 'Py'][i] + ' = ' + UI.vecHTML(p)).join(', '));
       const Fc = RB.frame3(pts[0], pts[1], pts[2], 'axes');
-      o.mat(Fc.H, 'T<sub>task</sub><sup>C</sup>');
+      o.mat(Fc.H, 'T<sub>task</sub><sup>C</sup>', null, { cl: H4 });
+      vis.cam = RB.mul(F.H, RB.Hinv(Fc.H));
+      o.h('<div class="vrow"><div class="viz">' + VZ.image(cam, v.raw('img').split('\n').map(l => l.trim()).filter(l => l).map(RB.vec).map((q, i) => ({ k: 'pt', p: q, label: ['P0', 'Px', 'Py'][i] + ' (' + f(q[0]) + ', ' + f(q[1]) + ')', color: VZ.PAL[i + 1] })).concat(v.raw('obj').trim() ? [{ k: 'pt', p: RB.vec(v.raw('obj')), label: 'object', color: '#3ddc97' }] : []), { conv: 'plus' }) + '</div></div>');
       if (v.raw('obj').trim()) {
         const [r, c] = RB.vec(v.raw('obj')); const b = RB.backproject(r, c, z, cam, 'plus'); const pc = [b.x, b.y, z, 1];
-        const pt = RB.mul(RB.Hinv(Fc.H), pc); const pb = RB.mul(F.H, pt);
+        const pt = RB.mul(RB.Hinv(Fc.H), pc); const pb = RB.mul(F.H, pt); vis.obj = pb.slice(0, 3);
+        o.eq([[F.H, 'T<sub>task</sub><sup>B</sup>'], '·', [RB.Hinv(Fc.H), '(T<sub>task</sub><sup>C</sup>)⁻¹'], '·', [pc, 'p<sub>C</sub>'], '=', [pb, 'p<sub>B</sub>']]);
         o.steps(['Object in camera frame: ' + UI.vecHTML(pc.slice(0, 3)), 'In task frame: (T<sub>task</sub><sup>C</sup>)⁻¹ p = ' + UI.vecHTML(pt.slice(0, 3)), 'In base frame: T<sub>task</sub><sup>B</sup> p = <b>' + UI.vecHTML(pb.slice(0, 3)) + '</b>']);
       }
     }
@@ -1070,13 +1415,13 @@ add({
   id: 'keyboard', topic: 'vis', fig: 'keyboard', title: 'Grid on a table under a downward camera (keyboard, chessboard, tiles)',
   desc: 'A flat grid of square cells lies on the table (Z = 0 in the base frame). The camera looks straight down with pose T<sub>c</sub><sup>b</sup>, so every cell has depth z = camera height. Give where the grid\'s top-left corner P1 sits in the camera frame (read it off the figure: how many cells left of / above the camera axes), the cell size and the layout. You get the corners on the image plane (mm), the pixel of every key of a word, its base-frame position and, after the robot moves (T2), the new pixels.',
   inputs: camInputs.concat([
-    { id: 'T', label: 'Camera pose T_c^b (4×4)', type: 'area', rows: 4, def: '1 0 0 0\n0 -1 0 0.3\n0 0 -1 0.5\n0 0 0 1' },
+    { id: 'T', label: 'Camera pose T_c^b (4×4)', type: 'area', ed: 'mat', optional: false, rows: 4, def: '1 0 0 0\n0 -1 0 0.3\n0 0 -1 0.5\n0 0 0 1' },
     { id: 'grid', label: 'Grid layout: one row per line, cells separated by spaces (top row first)', type: 'area', rows: 3, def: 'C D E A F\nH I L Q P\nK X Z S O' },
     { id: 'cell', label: 'Cell size (m)', type: 'num', def: '0.01' },
     { id: 'p1', label: 'Top-left corner P1 in camera frame: x y (m)', type: 'text', def: '-0.03 -0.03' },
     { id: 'conv', label: 'Pixel convention', type: 'select', opts: [['course', 'course: r = o_r − α_x u, c = o_c − α_y v'], ['plus', 'OpenCV: r = o_r + α_x u, c = o_c + α_y v']], def: 'course' },
     { id: 'word', label: 'Word / keys to locate (pose 1)', type: 'text', def: 'CIAO' },
-    { id: 'T2', label: 'Optional new camera pose T2 (4×4)', type: 'area', rows: 4, def: '1 0 0 -0.03\n0 -1 0 0.33\n0 0 -1 0.5\n0 0 0 1' },
+    { id: 'T2', label: 'Optional new camera pose T2 (4×4)', type: 'area', ed: 'mat', quick: [['I4', '4×4 identity']], rows: 4, def: '1 0 0 -0.03\n0 -1 0 0.33\n0 0 -1 0.5\n0 0 0 1' },
     { id: 'word2', label: 'Keys to locate after moving to T2', type: 'text', def: 'XQ' }
   ]),
   presets: [
@@ -1095,19 +1440,38 @@ add({
     o.h('<table class="grid"><tr><th>corner</th><th>camera x, y (m)</th><th>image plane u, v (mm)</th><th>pixel (r, c)</th></tr>' + corners.map((p, i) => { const q = px([p[0], p[1], z]); return '<tr><td>P' + (i + 1) + '</td><td>' + f(p[0], 4) + ', ' + f(p[1], 4) + '</td><td><b>' + f(q.u, 4) + ', ' + f(q.v, 4) + '</b></td><td>' + f(q.r, 1) + ', ' + f(q.c, 1) + '</td></tr>'; }).join('') + '</table>');
     o.answer('P<sub>c</sub> = [P1 P2 P3 P4] = [' + corners.map(p => f(cam.lambda * p[0] / z, 3)).join(' ') + '; ' + corners.map(p => f(cam.lambda * p[1] / z, 3)).join(' ') + '] mm');
     const find = ch => { for (let i = 0; i < nr; i++) { const j = rows[i].findIndex(k => k.toUpperCase() === ch.toUpperCase()); if (j >= 0) return [i, j]; } return null; };
-    const keyTable = (word, Tin, label) => {
+    const marks = [];
+    const keyTable = (word, Tin, label, color) => {
       const Tinv = RB.Hinv(Tin); let html = '<table class="grid"><tr><th>key</th><th>row, col</th><th>base X, Y, Z (mm)</th><th>camera x, y, z (m)</th><th>u, v (mm)</th><th>pixel (r, c)</th></tr>'; const ans = [];
       for (const ch of word.replace(/\s+/g, '')) {
         const rc = find(ch); if (!rc) { html += '<tr><td>' + UI.esc(ch) + '</td><td colspan="5">not in the grid</td></tr>'; continue; }
         const pc1 = [x1 + (rc[1] + 0.5) * s, y1 + (rc[0] + 0.5) * s, z, 1];
         const pb = RB.mul(T, pc1); const pc = RB.mul(Tinv, pb); const q = px(pc.slice(0, 3));
         html += '<tr><td><b>' + UI.esc(ch) + '</b></td><td>' + (rc[0] + 1) + ', ' + (rc[1] + 1) + '</td><td>' + pb.slice(0, 3).map(t => f(t * 1000, 3)).join(', ') + '</td><td>' + pc.slice(0, 3).map(t => f(t, 4)).join(', ') + '</td><td>' + f(q.u, 4) + ', ' + f(q.v, 4) + '</td><td><b>' + Math.round(q.r) + ', ' + Math.round(q.c) + '</b> <span class="mute">(' + f(q.r, 2) + ', ' + f(q.c, 2) + ')</span></td></tr>';
-        ans.push(UI.esc(ch) + ' = (' + Math.round(q.r) + ', ' + Math.round(q.c) + ')');
+        ans.push(UI.esc(ch) + ' = (' + Math.round(q.r) + ', ' + Math.round(q.c) + ')'); marks.push({ k: 'pt', p: [q.r, q.c], label: (marks.filter(m => m.color === color).length + 1) + '. ' + UI.esc(ch) + ' (' + Math.round(q.r) + ', ' + Math.round(q.c) + ')', color, r: 5.5, pb });
       }
       o.title(label); o.h(html + '</table>'); if (ans.length) o.answer('Pixels: ' + ans.join(', '));
     };
-    if (v.raw('word').trim()) keyTable(v.raw('word'), T, 'Keys with the first pose (base = T·P<sub>c</sub>)');
-    if (v.raw('T2').trim() && v.raw('word2').trim()) { const T2 = RB.mat(v.raw('T2')); keyTable(v.raw('word2'), T2, 'Keys after moving to T2: P<sub>c2</sub> = (T2)⁻¹ P<sub>b</sub>'); }
+    if (v.raw('word').trim()) keyTable(v.raw('word'), T, 'Keys with the first pose (base = T·P<sub>c</sub>)', '#ff9f43');
+    let T2 = null; if (v.raw('T2').trim() && v.raw('word2').trim()) { T2 = RB.mat(v.raw('T2')); keyTable(v.raw('word2'), T2, 'Keys after moving to T2: P<sub>c2</sub> = (T2)⁻¹ P<sub>b</sub>', '#3ddc97'); }
+    // the grid as the camera sees it (pose 1), every key labelled
+    const gridItems = [];
+    for (let i = 0; i <= nr; i++) gridItems.push({ k: 'seg', a: px([x1, y1 + i * s, z]), b: px([x1 + nc * s, y1 + i * s, z]), color: '#4a6890', w: 1 });
+    for (let j = 0; j <= nc; j++) gridItems.push({ k: 'seg', a: px([x1 + j * s, y1, z]), b: px([x1 + j * s, y1 + nr * s, z]), color: '#4a6890', w: 1 });
+    gridItems.forEach(g => { g.a = [g.a.r, g.a.c]; g.b = [g.b.r, g.b.c]; });
+    rows.forEach((rw, i) => rw.forEach((k, j) => { const q = px([x1 + (j + 0.5) * s, y1 + (i + 0.5) * s, z]); gridItems.push({ k: 'text', p: [q.r, q.c], t: k, color: '#9fb3cf', size: 11 }); }));
+    const c0 = corners.map(p => px([p[0], p[1], z])); c0.forEach((q, i) => gridItems.push({ k: 'pt', p: [q.r, q.c], label: 'P' + (i + 1), color: '#7cc4ff', r: 3 }));
+    const span = [Math.max(2 * cam.or, ...marks.map(m => m.p[0] + 10), ...c0.map(q => q.r + 10)), Math.max(2 * cam.oc, ...marks.map(m => m.p[1] + 10), ...c0.map(q => q.c + 10))];
+    o.vizRow([el => { el.innerHTML = VZ.image(cam, gridItems.concat(marks), { conv, size: span, crop: true, W: 520, H: 380, title: 'Image: grid seen from pose 1, orange = word keys (pose 1)' + (T2 ? ', green = keys seen from T2' : '') }); },
+      (el, ctx) => { el.innerHTML = '<div class="vtitle">3D: table, grid and camera pose(s)</div><div></div>'; VZ.scene(el.lastChild, ctx.key, S => {
+        S.frame(RB.eye(4), 'b', { size: 0.08 });
+        const g = (a, b) => [RB.mul(T, [a, b, z, 1]).slice(0, 3)][0];
+        for (let i = 0; i <= nr; i++) S.line(g(x1, y1 + i * s), g(x1 + nc * s, y1 + i * s), { color: '#4a6890', w: 1 });
+        for (let j = 0; j <= nc; j++) S.line(g(x1 + j * s, y1), g(x1 + j * s, y1 + nr * s), { color: '#4a6890', w: 1 });
+        marks.forEach(m => S.pt(m.pb.slice(0, 3), { color: m.color, r: 4 }));
+        VZ.camera(S, T, z * 0.12, { label: 'c' }); S.line(RB.pof(T), g(0, 0), { color: COL.z, w: 1, dash: true });
+        if (T2) VZ.camera(S, T2, z * 0.12, { label: 'c2', color: '#3ddc97' });
+      }, { pitch: 30, yaw: 200 }); }]);
     o.note('Key centre = P1 + ((col − ½)·s, (row − ½)·s) in the camera frame of the first pose. Pixel signs: check the r and c arrows in the figure. If r points opposite to x (and c opposite to y), the course convention (minus) applies.');
   }
 });
@@ -1134,6 +1498,16 @@ add({
       'Height (back vertical edge): ' + pix(Hb) + ' → ' + f(Hb.mm, 5) + ' mm → H = <b>' + f(hgt, 4) + ' m</b>',
       'Front vertical edge has the same real height H: ' + pix(F) + ' → ' + f(F.mm, 5) + ' mm → z<sub>f</sub> = λ·H/Δ = ' + f(zf, 4) + ' m',
       'Width = z<sub>w</sub> − z<sub>f</sub> = <b>' + f(wid, 4) + ' m</b>']);
+    { const pt = k => RB.vec(v.raw(k)); const seg = (a, b, color, label) => ({ k: 'seg', a: pt(a), b: pt(b), color, label, w: 3 });
+      const z0 = zf - Math.max(0.6, wid * 1.2), xs = len * 0.9;
+      const Fz = VZ.fig({ W: 420, H: 280, equal: false, extra: [[-xs - W * 1.6, z0], [xs * 1.25, zw + 0.25 * (zw - z0)]] });
+      Fz.arrow([0, z0 + 0.15 * (zw - z0)], [0, z0], { color: COL.joint, w: 1.5, label: 'camera at z = 0', size: 11, dy: 12 });
+      Fz.line([-xs - W * 1.6, zw], [xs * 1.2, zw], { color: '#8796ad', w: 3 }); Fz.text([xs * 1.2, zw], 'wall z = ' + f(zw, 3) + ' m', { color: '#8796ad', dx: -4, dy: -8, anchor: 'end' });
+      Fz.line([-xs - W * 1.4, zw], [-xs - W * 0.4, zw], { color: '#3ddc97', w: 7 }); Fz.text([-xs - W * 0.9, zw], 'door ' + f(W) + ' m', { color: '#3ddc97', dy: 18, anchor: 'middle' });
+      Fz.poly([[0, zf], [xs, zf], [xs, zw], [0, zw]], { fill: '#ff9f43', fillAlpha: 0.25, color: '#ff9f43', w: 2 });
+      Fz.text([xs * 0.4, (zf + zw) / 2], 'couch L = ' + f(len, 3) + ' m', { color: '#ffcf99', anchor: 'middle', dy: 4 });
+      Fz.dim([xs, zf], [xs, zw], 'width ' + f(wid, 3) + ' m', { off: -16, color: '#ff9f43', lcolor: '#ff9f43' }); Fz.text([0, zf], 'front z = ' + f(zf, 3) + ' m', { color: '#ff9f43', dx: -6, dy: 4, anchor: 'end' });
+      o.h('<div class="vrow"><div class="viz">' + VZ.image(cam, [seg('d1', 'd2', '#3ddc97', 'door ' + f(D.mm, 4) + ' mm'), seg('l1', 'l2', '#3ea6ff', 'length ' + f(L.mm, 4) + ' mm'), seg('h1', 'h2', '#c792ea', 'back height ' + f(Hb.mm, 4) + ' mm'), seg('f1', 'f2', '#ff9f43', 'front height ' + f(F.mm, 4) + ' mm')], { title: 'Image: the four measured edges', crop: true }) + '</div><div class="viz"><div class="vtitle">Top view (depth up, not to scale sideways)</div>' + Fz.render() + '</div></div>'); }
     const mn = Math.min(len, hgt, wid);
     o.answer('L ≈ ' + f(len, 3) + ' m, H ≈ ' + f(hgt, 3) + ' m, W ≈ ' + f(wid, 3) + ' m. Smallest dimension ' + f(mn, 3) + ' m ' + (mn > W ? '> door ' + f(W) + ' m → it can NOT pass the door.' : '≤ door ' + f(W) + ' m → it can pass (turned so that dimension crosses the door).'));
   }
@@ -1151,6 +1525,13 @@ add({
     const one = (a, b, zk, k) => { const [r1, c1] = RB.vec(v.raw(a)), [r2, c2] = RB.vec(v.raw(b)); const mmv = Math.hypot((r2 - r1) / cam.ax, (c2 - c1) / cam.ay); const pixv = Math.hypot(r2 - r1, c2 - c1); const z = v.raw(zk).trim() ? v.n(zk) : null; return { k, pixv, mmv, z, H: z == null ? null : mmv * z / cam.lambda }; };
     const A = one('a1', 'a2', 'z1', 1), B = one('b1', 'b2', 'z2', 2);
     o.steps([A, B].map(X => 'Object ' + X.k + ': ' + f(X.pixv, 4) + ' pix → ' + f(X.mmv, 5) + ' mm on the CCD' + (X.H == null ? ' (no depth)' : ' → H = Δ·z/λ = ' + f(X.mmv, 5) + '·' + f(X.z) + '/' + f(cam.lambda) + ' = <b>' + f(X.H, 4) + ' m</b>')));
+    { const seg = (a, b, color, label) => ({ k: 'seg', a: RB.vec(v.raw(a)), b: RB.vec(v.raw(b)), color, label, w: 4 });
+      let side = '';
+      if (A.H != null && B.H != null) { const Fz = VZ.fig({ W: 420, H: 260 }); const zmax = Math.max(A.z, B.z);
+        Fz.line([0, 0], [zmax * 1.1, 0], { color: '#3a5070', w: 1, dash: '4 4' }); Fz.dot([0, A.H * 0.0 + 0], { color: COL.joint, r: 6, label: 'camera', dy: 16 });
+        [[A, '#3ea6ff'], [B, '#ff9f43']].forEach(([X, c]) => { Fz.line([X.z, 0], [X.z, X.H], { color: c, w: 6 }); Fz.line([0, 0], [X.z, X.H], { color: c, w: 1, dash: '3 3' }); Fz.text([X.z, X.H], 'object ' + X.k + ': ' + f(X.H, 3) + ' m at z = ' + f(X.z), { color: c, dy: -8, anchor: 'middle' }); });
+        side = '<div class="viz"><div class="vtitle">Side view: same angle on the CCD can be a different real height</div>' + Fz.render() + '</div>'; }
+      o.h('<div class="vrow"><div class="viz">' + VZ.image(cam, [seg('a1', 'a2', '#3ea6ff', 'object 1: ' + f(A.pixv, 4) + ' pix'), seg('b1', 'b2', '#ff9f43', 'object 2: ' + f(B.pixv, 4) + ' pix')]) + '</div>' + side + '</div>'); }
     if (A.H == null || B.H == null) o.answer('Which is taller? It cannot be computed: the image only gives size/depth ratios. Object ' + (A.mmv > B.mmv ? 1 : 2) + ' only LOOKS bigger.');
     else o.answer('Object 1 = ' + f(A.H, 3) + ' m, object 2 = ' + f(B.H, 3) + ' m → ' + (Math.abs(A.H - B.H) < 5e-3 ? 'equally tall' : 'object ' + (A.H > B.H ? 1 : 2) + ' is taller'));
   }

@@ -20,6 +20,7 @@ function nav() {
 function inputHTML(c, i, val) {
   const id = c.id + '__' + i.id;
   let ctl;
+  if (i.ed) return '<div class="in wide edwrap" data-ed="' + i.ed + '" data-for="' + i.id + '"><span>' + i.label + '</span><div class="ed"></div><label class="dhtxt"><input type="checkbox" class="txtoggle"> edit as text</label><textarea id="' + id + '" rows="' + (i.rows || 4) + '" spellcheck="false" hidden>' + esc(val) + '</textarea></div>';
   if (i.type === 'dh') return '<div class="in wide dhwrap"><span>' + i.label + '</span><div class="dhed"></div><label class="dhtxt"><input type="checkbox" class="dhtoggle"> edit as text</label><textarea id="' + id + '" rows="' + (i.rows || 4) + '" spellcheck="false" hidden>' + esc(val) + '</textarea></div>';
   if (i.type === 'area') ctl = '<textarea id="' + id + '" rows="' + (i.rows || 3) + '" spellcheck="false">' + esc(val) + '</textarea>';
   else if (i.type === 'select') ctl = '<select id="' + id + '">' + i.opts.map(([v, l]) => '<option value="' + esc(v) + '"' + (v === val ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select>';
@@ -58,6 +59,86 @@ function dhWire(wrap) {
     save(true); });
   dhRender(wrap);
 }
+
+/* ---------- visual input editors (the hidden textarea stays the source of truth) ---------- */
+const splitComma = l => { const out = []; let d = 0, cur = ''; for (const ch of l) { if ('([{'.includes(ch)) d++; if (')]}'.includes(ch)) d--; if (ch === ',' && !d) { out.push(cur.trim()); cur = ''; } else cur += ch; } out.push(cur.trim()); return out; };
+const ED = {};
+ED.mat = {
+  parse: (txt) => txt.split(/\n|;/).map(l => l.replace(/%.*$/, '').trim()).filter(l => l).map(l => RB.splitTop(l.replace(/,/g, ' ').replace(/[\[\]]/g, ' ').trim())),
+  ser: rows => rows.map(r => r.join(' ')).join('\n'),
+  render(w, inp) {
+    const rows = w._rows; const n = rows.length, m = n ? Math.max(...rows.map(r => r.length)) : 0;
+    rows.forEach(r => { while (r.length < m) r.push('0'); });
+    const lab = (L, k) => typeof L === 'function' ? L(k) : (L && L[k]) || '';
+    const cw = Math.max(4, ...rows.flat().map(x => String(x).length + 1));
+    let h = '';
+    if (!n) h = '<div class="mute small edempty">empty' + (inp.optional !== false ? ' (optional)' : '') + '</div>';
+    else {
+      h = '<table class="mat2 matin">' + (inp.cl ? '<tr class="cl">' + (inp.rl ? '<td></td>' : '') + Array.from({ length: m }, (_, j) => '<td>' + lab(inp.cl, j) + '</td>').join('') + '</tr>' : '') +
+        rows.map((r, i) => '<tr>' + (inp.rl ? '<td class="rl">' + lab(inp.rl, i) + '</td>' : '') + r.map((x, j) => '<td class="d' + (j === 0 ? ' bl' : '') + (j === m - 1 ? ' br' : '') + (i === 0 ? ' bt' : '') + (i === n - 1 ? ' bb' : '') + (x === '?' ? ' unk' : '') + (n === 4 && m === 4 ? (i === 3 ? ' hr' : j < 3 ? ' hR' : ' hp') : '') + '"><input data-r="' + i + '" data-c="' + j + '" value="' + esc(x) + '" size="' + cw + '" spellcheck="false"></td>').join('') + '</tr>').join('') + '</table>';
+    }
+    const btn = (a, t, tip) => '<button data-a="' + a + '"' + (tip ? ' title="' + tip + '"' : '') + '>' + t + '</button>';
+    h += '<div class="dhbtns">' + (n ? btn('addr', '+ row') + btn('delr', '− row') + btn('addc', '+ column') + btn('delc', '− column') : '') +
+      (inp.quick || []).map(([k, t]) => btn('q:' + k, t)).join('') + (n && inp.optional !== false ? btn('clear', 'clear', 'remove the matrix') : '') + '</div>';
+    w.querySelector('.ed').innerHTML = h;
+  },
+  quick: { I3: () => [['1', '0', '0'], ['0', '1', '0'], ['0', '0', '1']], I4: () => [['1', '0', '0', '0'], ['0', '1', '0', '0'], ['0', '0', '1', '0'], ['0', '0', '0', '1']], R6: () => Array.from({ length: 6 }, () => ['0', '0']), P3: () => [['0', '0', '0']], P2: () => [['0', '0']] },
+  click(w, a, b) {
+    const R = w._rows; const m = R.length ? R[0].length : 0;
+    if (a === 'addr') R.push(Array(m).fill('0')); else if (a === 'delr') R.pop(); else if (a === 'addc') R.forEach(r => r.push('0')); else if (a === 'delc') R.forEach(r => r.pop()); else if (a === 'clear') R.length = 0;
+    else if (a.startsWith('q:')) { R.length = 0; ED.mat.quick[a.slice(2)]().forEach(r => R.push(r)); }
+    if (R.length && !R[0].length) R.length = 0;
+  },
+  edit(w, t) { w._rows[+t.dataset.r][+t.dataset.c] = t.value.trim() || '0'; t.closest('td').classList.toggle('unk', t.value.trim() === '?'); }
+};
+const OPS = [['Rx', 'rotate about x'], ['Ry', 'rotate about y'], ['Rz', 'rotate about z'], ['Tx', 'translate along x'], ['Ty', 'translate along y'], ['Tz', 'translate along z'], ['Rk', 'rotate about axis k']];
+ED.ops = {
+  parse: txt => txt.split('\n').map(l => l.replace(/%.*$|#.*$/, '').trim()).filter(l => l).map(l => {
+    let m = /^([rt])\s*([xyz])\s+(\S+)\s*(\S*)/i.exec(l); if (m) return { op: m[1].toUpperCase() + m[2].toLowerCase(), v: m[3], ref: /^(c|cur|l|loc|m|mov|b|bod|n|po)/i.test(m[4] || 'c') ? 'current' : 'world' };
+    m = /^r\w*\s*(\[[^\]]*\])\s+(\S+)\s*(\S*)/i.exec(l); if (m) return { op: 'Rk', k: m[1], v: m[2], ref: /^(c|cur|l|loc|m|mov|b|bod|n|po)/i.test(m[3] || 'c') ? 'current' : 'world' };
+    return { op: 'raw', raw: l };
+  }),
+  ser: rows => rows.map(r => r.op === 'raw' ? r.raw : r.op === 'Rk' ? 'R ' + (r.k || '[0,0,1]') + ' ' + r.v + ' ' + r.ref : r.op + ' ' + r.v + ' ' + r.ref).join('\n'),
+  render(w) {
+    const rows = w._rows;
+    let h = '<div class="opslist">' + rows.map((r, i) => r.op === 'raw' ? '<div class="oprow"><span class="opn">' + (i + 1) + '</span><input class="opraw" data-r="' + i + '" value="' + esc(r.raw) + '"><span class="mute small">not understood: use e.g. Rx 60 current</span><span class="opbtns"><button data-a="del" data-r="' + i + '">✕</button></span></div>' :
+      '<div class="oprow ' + (r.ref === 'world' ? 'w' : 'c') + '"><span class="opn">' + (i + 1) + '</span><select data-r="' + i + '" data-f="op">' + OPS.map(([k, t]) => '<option value="' + k + '"' + (k === r.op ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>' +
+      (r.op === 'Rk' ? '<input class="opk" data-r="' + i + '" data-f="k" value="' + esc(r.k || '[0,0,1]') + '" title="axis k = [kx,ky,kz]">' : '') +
+      '<input class="opv" data-r="' + i + '" data-f="v" value="' + esc(r.v) + '" title="' + (r.op[0] === 'T' ? 'distance' : 'angle in degrees') + '"><span class="opu">' + (r.op[0] === 'T' ? '' : '°') + '</span>' +
+      '<span class="seg"><button data-a="world" data-r="' + i + '" class="' + (r.ref === 'world' ? 'on' : '') + '" title="about a fixed/world axis: pre-multiply">world</button><button data-a="current" data-r="' + i + '" class="' + (r.ref === 'current' ? 'on' : '') + '" title="about the current/moving axis: post-multiply">current</button></span>' +
+      '<span class="opmul">' + (r.ref === 'world' ? '← multiply on the left' : 'multiply on the right →') + '</span>' +
+      '<span class="opbtns"><button data-a="up" data-r="' + i + '" title="earlier">↑</button><button data-a="down" data-r="' + i + '" title="later">↓</button><button data-a="del" data-r="' + i + '" title="remove">✕</button></span></div>').join('') + '</div>';
+    h += '<div class="dhbtns"><span class="mute small">Add a step:</span>' + OPS.map(([k]) => '<button data-a="add:' + k + '">+ ' + (k === 'Rk' ? 'R about k' : k) + '</button>').join('') + '</div>';
+    w.querySelector('.ed').innerHTML = h;
+  },
+  click(w, a, b) {
+    const R = w._rows, j = +b.dataset.r;
+    if (a.startsWith('add:')) { const op = a.slice(4); R.push({ op, v: op[0] === 'T' ? '1' : '30', ref: 'current', k: op === 'Rk' ? '[1,1,0]' : undefined }); }
+    else if (a === 'world' || a === 'current') R[j].ref = a; else if (a === 'del') R.splice(j, 1);
+    else if (a === 'up' && j > 0) [R[j - 1], R[j]] = [R[j], R[j - 1]]; else if (a === 'down' && j < R.length - 1) [R[j + 1], R[j]] = [R[j], R[j + 1]];
+  },
+  edit(w, t) { const r = w._rows[+t.dataset.r]; if (t.classList.contains('opraw')) { r.raw = t.value; return; } r[t.dataset.f] = t.value; return t.dataset.f === 'op'; }
+};
+ED.rows = {
+  parse: (txt, inp) => txt.split('\n').map(l => l.trim()).filter(l => l).map(l => { const p = inp.sep === '|' ? l.split('|').map(x => x.trim()) : splitComma(l); while (p.length < inp.cols.length) p.push(''); return p; }),
+  ser: (rows, inp) => rows.map(r => r.join(inp.sep === '|' ? ' | ' : ', ')).join('\n'),
+  render(w, inp) {
+    const rows = w._rows;
+    w.querySelector('.ed').innerHTML = '<table class="dht rowed"><tr><th>#</th>' + inp.cols.map(c => '<th>' + c.h + '</th>').join('') + '<th></th></tr>' + rows.map((r, i) => '<tr><td>' + (i + 1) + '</td>' + inp.cols.map((c, k) => '<td><input data-r="' + i + '" data-c="' + k + '" value="' + esc(r[k] || '') + '" style="width:' + (c.w || 90) + 'px" spellcheck="false"' + (c.tip ? ' title="' + c.tip + '"' : '') + '></td>').join('') +
+      '<td class="act"><button data-a="up" data-r="' + i + '">↑</button><button data-a="down" data-r="' + i + '">↓</button><button data-a="del" data-r="' + i + '">✕</button></td></tr>').join('') + '</table><div class="dhbtns"><button data-a="add">+ ' + (inp.addLabel || 'row') + '</button>' + (inp.hint ? '<span class="mute small">' + inp.hint + '</span>' : '') + '</div>';
+  },
+  click(w, a, b, inp) { const R = w._rows, j = +b.dataset.r; if (a === 'add') R.push((inp.newRow || inp.cols.map(() => '')).slice()); else if (a === 'del') R.splice(j, 1); else if (a === 'up' && j > 0) [R[j - 1], R[j]] = [R[j], R[j - 1]]; else if (a === 'down' && j < R.length - 1) [R[j + 1], R[j]] = [R[j], R[j + 1]]; },
+  edit(w, t) { w._rows[+t.dataset.r][+t.dataset.c] = t.value; }
+};
+function edWire(w, c) {
+  const kind = ED[w.dataset.ed], inp = c.inputs.find(i => i.id === w.dataset.for), ta = w.querySelector('textarea');
+  w._render = () => { w._rows = kind.parse(ta.value, inp); kind.render(w, inp); };
+  const save = (rerender) => { ta.value = kind.ser(w._rows, inp); if (rerender) kind.render(w, inp); ta.dispatchEvent(new Event('input', { bubbles: true })); };
+  w.addEventListener('input', e => { const t = e.target; if (t === ta) { if (w.querySelector('.txtoggle').checked) { w._rows = kind.parse(ta.value, inp); kind.render(w, inp); } return; } if (t.dataset.r != null) { const re = kind.edit(w, t); save(!!re); e.stopPropagation(); } });
+  w.addEventListener('change', e => { const t = e.target; if (t.classList.contains('txtoggle')) { ta.hidden = !t.checked; e.stopPropagation(); return; } if (t.tagName === 'SELECT' && t.dataset.r != null) { kind.edit(w, t); save(true); } e.stopPropagation(); });
+  w.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !b.dataset.a) return; e.preventDefault(); kind.click(w, b.dataset.a, b, inp); save(true); });
+  w._render();
+}
 function readVals(c, card) { const v = {}; c.inputs.forEach(i => { v[i.id] = $('#' + c.id + '__' + i.id, card).value; }); return v; }
 function accessor(vals) {
   return {
@@ -71,12 +152,16 @@ function compute(c, card) {
   try { c.run(accessor(vals), o); out.innerHTML = o.html(); out.classList.remove('err'); }
   catch (e) { out.innerHTML = '<div class="error">⚠ ' + esc(e.message) + '</div>' + o.html(); out.classList.add('err'); }
   for (const p of o.plots) { const cv = document.getElementById(p.id); if (cv) UI.drawPlot(cv, p.series, p.opts); }
+  o.after.forEach((a, k) => { const el = document.getElementById(a.id); if (!el) return;
+    const ctx = { key: c.id + ':' + k, card, c, raw: id => readVals(c, card)[id],
+      set(id, text) { const el2 = $('#' + c.id + '__' + id, card); el2.value = text; const w = el2.closest('.edwrap, .dhwrap'); if (w) (w._render || (() => dhRender(w)))(); compute(c, card); } };
+    try { a.fn(el, ctx); } catch (e) { el.innerHTML = '<div class="warn">Drawing failed: ' + esc(e.message) + '</div>'; console.error(e); } });
 }
 function loadPreset(c, card, pid) {
   const p = c.presets.find(x => x.id === pid);
   const vals = {}; c.inputs.forEach(i => vals[i.id] = i.def); if (p) Object.assign(vals, p.vals);
   c.inputs.forEach(i => { const el = $('#' + c.id + '__' + i.id, card); el.value = vals[i.id] == null ? '' : vals[i.id]; });
-  card.querySelectorAll('.dhwrap').forEach(dhRender);
+  card.querySelectorAll('.dhwrap').forEach(dhRender); card.querySelectorAll('.edwrap').forEach(w => w._render());
   const ex = $('.expect', card);
   if (p && (p.expect || p.note)) { ex.hidden = false; ex.innerHTML = (p.expect ? '<b>Published / expected answer:</b> ' + p.expect : '') + (p.note ? '<div class="pnote"><b>Note:</b> ' + p.note + '</div>' : ''); }
   else { ex.hidden = true; ex.innerHTML = ''; }
@@ -85,7 +170,7 @@ function loadPreset(c, card, pid) {
 }
 function wire(card) {
   const c = byId[card.dataset.id]; let timer = null;
-  card.querySelectorAll('.dhwrap').forEach(dhWire);
+  card.querySelectorAll('.dhwrap').forEach(dhWire); card.querySelectorAll('.edwrap').forEach(w => edWire(w, c));
   card.addEventListener('input', e => { if (e.target.classList.contains('preset')) return; clearTimeout(timer); timer = setTimeout(() => compute(c, card), 250); });
   card.addEventListener('change', e => { if (e.target.classList.contains('preset')) { if (e.target.value) { loadPreset(c, card, e.target.value); history.replaceState(null, '', '#c/' + c.id + '/' + e.target.value); } } else compute(c, card); });
   const rb = $('.reset', card); if (rb) rb.addEventListener('click', () => loadPreset(c, card, null));
