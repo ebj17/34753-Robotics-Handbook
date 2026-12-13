@@ -6120,6 +6120,82 @@ function sectionHead(o, sep, nums) {
   };
 }
 
+/* ===================== Jacobian column by column ===================== */
+function vecParse(src, env) {
+  const t = String(src || '').trim(); if (!t) return null;
+  const inner = t.replace(/^\[|\]$/g, '');
+  let parts = []; let d = 0, cur = '';
+  for (const ch of inner) { if ('(['.includes(ch)) d++; if (')]'.includes(ch)) d--; if ((ch === ',' || ch === ';') && !d) { parts.push(cur); cur = ''; } else cur += ch; }
+  parts.push(cur); parts = parts.map(x => x.trim()).filter(Boolean);
+  if (parts.length === 1) parts = RB.splitTop(parts[0]);
+  if (parts.length === 1 && env && SY.isM(env[parts[0]])) return M.flat(env[parts[0]]);
+  if (parts.length !== 3) throw new Error('a vector needs 3 components (x, y, z): "' + t + '"');
+  return parts.map(x => SY.ev(x, env));
+}
+CALCS.push({
+  id: 'jacbuild', topic: 'vel', title: 'Jacobian column by column: J_i from z_{i−1}, o_{i−1} and o_n (numbers or letters), then the full J',
+  desc: 'Fill one row per joint: type R (revolute) or P (prismatic), z<sub>i−1</sub> and o<sub>i−1</sub> written in the base frame (e.g. read from T<sub>i−1</sub><sup>0</sup>: z = column 3, o = column 4). Revolute: J<sub>i</sub> = [z<sub>i−1</sub> × (o<sub>n</sub> − o<sub>i−1</sub>); z<sub>i−1</sub>]. Prismatic: J<sub>i</sub> = [z<sub>i−1</sub>; 0] (o is not needed). Each column is shown as soon as its row is filled, so you can do J<sub>1</sub> first and add the rest later; when every row is filled you get the full J. Vectors: <code>0, 0, 1</code> or <code>[0; 0; 1]</code>; letters allowed (<code>-sin(q1), cos(q1), 0</code> or <code>a1*cos(q1), a1*sin(q1), 0</code>). Numbers inside sin/cos are degrees.',
+  inputs: [
+    { id: 'on', label: 'o_n: the point the Jacobian is for (end effector / tool point), in the base frame', type: 'area', rows: 1, def: '0, 4, 1' },
+    { id: 'rows', label: 'Joints (one row each, in order 1, 2, …)', type: 'area', ed: 'rows', sep: '|', cols: [{ h: 'R / P', w: 50, tip: 'R = revolute, P = prismatic' }, { h: 'z_{i−1} (x, y, z)', w: 200, tip: 'joint axis of joint i = z-axis of frame i−1, in base coordinates' }, { h: 'o_{i−1} (x, y, z)', w: 260, tip: 'origin of frame i−1 in base coordinates (not needed for P)' }], newRow: ['R', '', ''], addLabel: 'joint', rows: 4, def: 'R | 0, 0, 1 | 0, 0, 1' },
+    { id: 'qd', label: 'Optional joint velocities q̇ (one per joint) → ξ = J q̇', type: 'text', def: '' },
+    { id: 'vals', label: 'Optional values for letters (e.g. "q1 = 30, a1 = 2")', type: 'text', def: '' }
+  ],
+  presets: [
+    { id: 'ex1', name: 'Revolute joint about z₀ at o₁ = (0, 0, 1), tip at (0, 4, 1)', vals: { on: '0, 4, 1', rows: 'R | 0, 0, 1 | 0, 0, 1', qd: '', vals: '' }, expect: 'J₁ = [−4, 0, 0, 0, 0, 1]ᵀ' },
+    { id: 'rr', name: 'Planar RR in letters (both columns)', vals: { on: 'a1*cos(q1) + a2*cos(q1+q2), a1*sin(q1) + a2*sin(q1+q2), 0', rows: 'R | 0, 0, 1 | 0, 0, 0\nR | 0, 0, 1 | a1*cos(q1), a1*sin(q1), 0', qd: '', vals: '' }, expect: 'J = [−a₁s₁−a₂s₁₂, −a₂s₁₂; a₁c₁+a₂c₁₂, a₂c₁₂; 0 0; 0 0; 0 0; 1 1]' },
+    { id: 'rpp', name: 'Cylindrical RPP (Week 4 P3) in letters', vals: { on: '-d3*sin(q1), d3*cos(q1), d1 + d2', rows: 'R | 0, 0, 1 | 0, 0, 0\nP | 0, 0, 1 | 0, 0, d1\nP | -sin(q1), cos(q1), 0 | 0, 0, d1+d2', qd: '', vals: '' }, expect: 'J = [−d₃c₁ 0 −s₁; −d₃s₁ 0 c₁; 0 1 0; 0 0 0; 0 0 0; 1 0 0]' }
+  ],
+  run(v, o) {
+    let env = {}; try { env = numEnv(v.raw('vals')) || {}; } catch (e) { o.warn('Values: ' + UI.esc(e.message)); env = {}; }
+    const vals = Object.keys(env).length ? env : null;
+    const on = vecParse(v.raw('on'));
+    const rows = v.raw('rows').split('\n').map(l => l.trim()).filter(Boolean).map(l => { const p = l.split('|').map(x => x.trim()); while (p.length < 3) p.push(''); return p; });
+    if (!rows.length) throw new Error('add at least one joint');
+    SY.legendStart();
+    const Z = R.const(0); const cols = []; let complete = true;
+    const vt = a => vecT(a);
+    rows.forEach((r, i) => {
+      const k = i + 1, type = (r[0] || 'R').toUpperCase()[0];
+      if (type !== 'R' && type !== 'P') throw new Error('row ' + k + ': type must be R or P');
+      const z = vecParse(r[1]); const oi = type === 'R' ? vecParse(r[2]) : null;
+      o.title('Joint ' + k + ' (' + (type === 'R' ? 'revolute' : 'prismatic') + ')');
+      if (!z || (type === 'R' && (!oi || !on))) { o.note('Not filled yet: give z<sub>' + i + '</sub>' + (type === 'R' ? ', o<sub>' + i + '</sub>' + (on ? '' : ' and o<sub>n</sub>') : '') + '.'); complete = false; cols.push(null); return; }
+      let col;
+      if (type === 'R') {
+        const rr = on.map((x, j) => R.simplify(R.sub(x, oi[j])));
+        const cr = M.flat(M.cross(M.col(z), M.col(rr)));
+        o.tex('o_n - o_{' + i + '} = ' + vt(on) + ' - ' + vt(oi) + ' = ' + vt(rr));
+        o.tex('z_{' + i + '} \\times (o_n - o_{' + i + '}) = \\begin{vmatrix} \\hat x & \\hat y & \\hat z \\\\ ' + z.map(x => T(x)).join(' & ') + ' \\\\ ' + rr.map(x => T(x)).join(' & ') + ' \\end{vmatrix} = ' + vt(cr), 'small');
+        col = cr.concat(z);
+        o.tex('J_{' + k + '} = \\begin{bmatrix} z_{' + i + '} \\times (o_n - o_{' + i + '}) \\\\ z_{' + i + '} \\end{bmatrix} = ' + vt(col));
+      } else {
+        col = z.concat([Z, Z, Z]);
+        o.tex('J_{' + k + '} = \\begin{bmatrix} z_{' + i + '} \\\\ 0 \\end{bmatrix} = ' + vt(col));
+      }
+      cols.push(col);
+      if (vals && !missing(col.map(x => [x]), vals).length) { const nv = tryNum(col.map(x => [x]), vals); if (!nv.err) o.h(UI.matHTML(nv, 'J<sub>' + k + '</sub> at your values', 4)); }
+    });
+    const done = cols.filter(Boolean);
+    if (!done.length) return;
+    const J = [0, 1, 2, 3, 4, 5].map(r => cols.map(c => c ? c[r] : null));
+    o.title(complete ? 'Full Jacobian J = [J₁ J₂ … J<sub>n</sub>] (rows v<sub>x</sub> v<sub>y</sub> v<sub>z</sub> ω<sub>x</sub> ω<sub>y</sub> ω<sub>z</sub>)' : 'Jacobian so far (? = joint not filled yet)');
+    showMat(o, 'J', J, { ent: 'J' });
+    if (complete) {
+      const n = cols.length;
+      try {
+        if (n === 6) o.tex('\\det J = ' + T(M.det(J)));
+        else if (n === 3) o.tex('\\det J_v = ' + T(M.det(J.slice(0, 3))) + '\\quad(\\text{position singular where this is } 0)');
+        else if (n === 2 && J[2].every(x => !x.k)) o.tex('\\det\\begin{bmatrix}J_{11} & J_{12}\\\\ J_{21} & J_{22}\\end{bmatrix} = ' + T(M.det(J.slice(0, 2))));
+      } catch (e) { /* skip */ }
+      const qdRaw = v.raw('qd').trim();
+      if (qdRaw) { const q = RB.splitTop(qdRaw.replace(/[\[\];,]/g, ' ')).map(x => SY.ev(x)); if (q.length !== n) throw new Error('need ' + n + ' joint velocities'); const xi = M.flat(M.mul(J, M.col(q))); o.tex('\\xi = J\\dot q:\\quad v = ' + vt(xi.slice(0, 3)) + ',\\quad \\omega = ' + vt(xi.slice(3))); }
+      if (vals) { const miss = missing(J, vals); if (miss.length) o.note('Give values for ' + symNames(miss) + ' to get numbers.'); else { const nv = tryNum(J, vals); if (!nv.err) o.h(UI.matHTML(nv, 'J at your values', 4)); } }
+    }
+    legend(o);
+  }
+});
+
 /* ===================== Free symbolic calculator ===================== */
 CALCS.push({
   id: 'symcas', topic: 'tools', title: 'Symbolic calculator (letters): rotations, DH, forward kinematics, Jacobians, transfer functions',
