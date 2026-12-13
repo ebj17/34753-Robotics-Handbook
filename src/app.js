@@ -12,7 +12,7 @@ const store = { get(k) { try { return JSON.parse(localStorage.getItem('rb34753:'
 function nav() {
   const cur = location.hash || '#home';
   const link = (h, label, extra) => '<a href="' + h + '" class="' + (cur === h || cur.startsWith(h + '/') ? 'on' : '') + '">' + label + (extra || '') + '</a>';
-  $('#nav').innerHTML = link('#home', 'Start here') + link('#finder', 'Exam &amp; exercise finder') + Object.entries(GUIDE).map(([k, g]) => link('#g/' + k, g.title + ' <span class="new">solved problems</span>')).join('') +
+  $('#nav').innerHTML = link('#home', 'Start here') + link('#finder', 'Exam &amp; exercise finder') + Object.entries(GUIDE).map(([k, g]) => link('#g/' + k, g.title + ' <span class="new">' + (g.badge || 'solved problems') + '</span>')).join('') +
     '<div class="navh">Topics</div>' + TOPICS.map(t => link('#t/' + t.id, '<span class="tn">' + t.n + '</span>' + t.short, '<span class="cnt">' + CALCS.filter(c => c.topic === t.id).length + '</span>')).join('');
 }
 
@@ -236,14 +236,14 @@ function guidePage(gid, item) {
     '<div class="answer"><b>Answer:</b> ' + p.ans + '</div>' + (p.trap ? '<div class="trap">' + p.trap + '</div>' : '') + '</details>' +
     (p.calc.length ? '<div class="gcalc"><span class="mute small">Solve your own numbers:</span> ' + p.calc.map(calcBtn).join(' ') + '</div>' : '') + '</section>';
   main.innerHTML = '<h1>📘 ' + g.title + '</h1><p class="lead">' + g.lead + '</p>' +
-    '<div class="gtools"><input id="gfilter" placeholder="' + esc(g.ph) + '" autocomplete="off"> <label class="small"><input type="checkbox" id="ghide"> practice mode (hide solutions)</label> <span id="gcount" class="mute small"></span></div>' +
-    '<div class="toc gtoc"><b>Theory:</b> ' + g.sections.map(s => '<a href="#g/' + gid + '/' + s.id + '">' + s.title.split(/[:(]/)[0] + '</a>').join('') + '</div>' +
-    '<div class="toc gtoc"><b>Solved problems:</b> ' + g.problems.map(p => '<a href="#g/' + gid + '/' + p.id + '">' + p.title.split(/[:(]/)[0] + '</a>').join('') + '</div>' +
-    '<h2 class="gpart">Theory</h2>' + g.sections.map(secHTML).join('') + '<h2 class="gpart">Solved problems</h2>' + g.problems.map(probHTML).join('');
+    '<div class="gtools"><input id="gfilter" placeholder="' + esc(g.ph) + '" autocomplete="off"> ' + (g.problems.length ? '<label class="small"><input type="checkbox" id="ghide"> practice mode (hide solutions)</label>' : '') + ' <span id="gcount" class="mute small"></span></div>' +
+    '<div class="toc gtoc"><b>' + (g.problems.length ? 'Theory' : 'Topics') + ':</b> ' + g.sections.map(s => '<a href="#g/' + gid + '/' + s.id + '">' + s.title.split(/[:(]/)[0] + '</a>').join('') + '</div>' +
+    (g.problems.length ? '<div class="toc gtoc"><b>Solved problems:</b> ' : '<div hidden>') + g.problems.map(p => '<a href="#g/' + gid + '/' + p.id + '">' + p.title.split(/[:(]/)[0] + '</a>').join('') + '</div>' +
+    '<h2 class="gpart">' + (g.problems.length ? 'Theory' : 'Formulas') + '</h2>' + g.sections.map(secHTML).join('') + (g.problems.length ? '<h2 class="gpart">Solved problems</h2>' + g.problems.map(probHTML).join('') : '');
   if (window.renderMathInElement) window.renderMathInElement(main, { delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }], throwOnError: false });
   const filt = () => { const words = $('#gfilter').value.toLowerCase().trim().split(/\s+/).filter(w => w); let n = 0; main.querySelectorAll('.gitem').forEach(el => { const ok = words.every(w => el.dataset.text.includes(w)); el.hidden = !ok; if (ok) n++; }); main.querySelectorAll('.gpart').forEach(h => { let el = h.nextElementSibling, any = false; while (el && el.classList.contains('gitem')) { if (!el.hidden) any = true; el = el.nextElementSibling; } h.hidden = !any; }); $('#gcount').textContent = words.length ? n + ' match' + (n === 1 ? '' : 'es') : ''; };
   $('#gfilter').addEventListener('input', filt);
-  $('#ghide').addEventListener('change', e => main.querySelectorAll('details.gsol').forEach(d => d.open = !e.target.checked));
+  if ($('#ghide')) $('#ghide').addEventListener('change', e => main.querySelectorAll('details.gsol').forEach(d => d.open = !e.target.checked));
   if (item) { const el = $('#g-' + item); if (el) { el.scrollIntoView({ block: 'start' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1200); return; } }
   window.scrollTo(0, 0);
 }
