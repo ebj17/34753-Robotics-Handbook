@@ -1,5 +1,5 @@
 global.window={devicePixelRatio:1};
-require('./src/engine.js'); require('./src/ui.js'); require('./src/viz.js'); require('./src/calcs.js'); require('./src/content.js'); require('./src/extra.js');
+require('./src/engine.js'); require('./src/sym.js'); require('./src/ui.js'); require('./src/viz.js'); require('./src/calcs.js'); require('./src/content.js'); require('./src/extra.js'); require('./src/calcs_sym.js');
 const only=process.argv[2];
 for (const c of CALCS) for (const p of (c.presets.length?c.presets:[{id:'default',vals:{}}])) {
   if (only && !(c.id+'/'+p.id).includes(only)) continue;

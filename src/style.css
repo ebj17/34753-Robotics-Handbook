@@ -169,3 +169,7 @@ label.in input:hover,label.in textarea:hover,label.in select:hover{border-color:
 .out:empty{display:none}
 .out table.kv td{color:#b6f5cf}
 .out .answer{background:#14402b;border-left-color:#5fd68f;color:#e9fff2}
+
+/* letters (symbolic) mode */
+.texblk{overflow-x:auto;overflow-y:hidden;margin:6px 0;padding:2px 4px}.texblk.small .katex{font-size:.98em}.texblk .katex-display{margin:.3em 0}
+hr.symsep{border:0;border-top:1px dashed var(--line);margin:22px 0 6px}.texleg .katex{font-size:1em}.answer .katex,.steps .katex{font-size:1.05em}

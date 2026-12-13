@@ -5,6 +5,8 @@ const RB = G.RB, f = RB.f;
 const UI = {};
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 UI.esc = esc;
+/* LaTeX via the inlined KaTeX (plain code in Node) */
+UI.tex = (latex, display) => G.katex ? G.katex.renderToString(latex, { displayMode: !!display, throwOnError: false, strict: false }) : '<code>' + esc(latex) + '</code>';
 
 /* ---------- output builder ---------- */
 UI.Out = function () { this.parts = []; this.plots = []; this.after = []; this.dp = 4; };
@@ -25,6 +27,7 @@ UI.Out.prototype = {
   steps(list) { return this.h('<ol class="steps">' + list.map(s => '<li>' + s + '</li>').join('') + '</ol>'); },
   details(summary, html, open) { return this.h('<details class="sub"' + (open ? ' open' : '') + '><summary>' + summary + '</summary>' + html + '</details>'); },
   plot(series, opts) { const id = 'pl' + Math.random().toString(36).slice(2, 9); this.plots.push({ id, series, opts: opts || {} }); return this.h('<canvas class="plot" id="' + id + '" width="640" height="260"></canvas>'); },
+  tex(latex, cls) { return this.h('<div class="texblk ' + (cls || '') + '">' + UI.tex(latex, true) + '</div>'); },
   html() { return this.parts.join('\n'); }
 };
 /* matrix: opt = { rl: row labels, cl: column labels, hi: ['i,j',..] highlighted cells, plain: no homogeneous tint } */
