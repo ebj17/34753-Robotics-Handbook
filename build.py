@@ -1,7 +1,9 @@
 import pathlib,sys
 src=pathlib.Path(__file__).parent/'src'
 html=(src/'shell.html').read_text()
-js='\n'.join((src/f).read_text() for f in ['engine.js','ui.js','viz.js','figs.js','figs_extra.js','calcs.js','content.js','guide.js','guide_ctrl.js','extra.js','app.js'])
+# KaTeX 0.16 (MIT, src/vendor/KATEX_LICENSE) is inlined so the page keeps working offline; fonts are embedded in katex.inline.css
+js='\n;\n'.join((src/f).read_text() for f in ['vendor/katex.min.js','vendor/auto-render.min.js','engine.js','ui.js','viz.js','figs.js','figs_extra.js','calcs.js','content.js','guide.js','guide_ctrl.js','guide_motor.js','extra.js','app.js'])
 js=js.replace('</script','<\\/script')
-html=html.replace('/*CSS*/',(src/'style.css').read_text()).replace('/*JS*/',js)
+css=(src/'vendor'/'katex.inline.css').read_text()+'\n'+(src/'style.css').read_text()
+html=html.replace('/*CSS*/',css).replace('/*JS*/',js)
 out=pathlib.Path(sys.argv[1] if len(sys.argv)>1 else str(pathlib.Path(__file__).parent/'index.html')); out.parent.mkdir(parents=True,exist_ok=True); out.write_text(html); print(out, len(html))

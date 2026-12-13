@@ -240,6 +240,7 @@ function guidePage(gid, item) {
     '<div class="toc gtoc"><b>Theory:</b> ' + g.sections.map(s => '<a href="#g/' + gid + '/' + s.id + '">' + s.title.split(/[:(]/)[0] + '</a>').join('') + '</div>' +
     '<div class="toc gtoc"><b>Solved problems:</b> ' + g.problems.map(p => '<a href="#g/' + gid + '/' + p.id + '">' + p.title.split(/[:(]/)[0] + '</a>').join('') + '</div>' +
     '<h2 class="gpart">Theory</h2>' + g.sections.map(secHTML).join('') + '<h2 class="gpart">Solved problems</h2>' + g.problems.map(probHTML).join('');
+  if (window.renderMathInElement) window.renderMathInElement(main, { delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }], throwOnError: false });
   const filt = () => { const words = $('#gfilter').value.toLowerCase().trim().split(/\s+/).filter(w => w); let n = 0; main.querySelectorAll('.gitem').forEach(el => { const ok = words.every(w => el.dataset.text.includes(w)); el.hidden = !ok; if (ok) n++; }); main.querySelectorAll('.gpart').forEach(h => { let el = h.nextElementSibling, any = false; while (el && el.classList.contains('gitem')) { if (!el.hidden) any = true; el = el.nextElementSibling; } h.hidden = !any; }); $('#gcount').textContent = words.length ? n + ' match' + (n === 1 ? '' : 'es') : ''; };
   $('#gfilter').addEventListener('input', filt);
   $('#ghide').addEventListener('change', e => main.querySelectorAll('details.gsol').forEach(d => d.open = !e.target.checked));
