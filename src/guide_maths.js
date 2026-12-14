@@ -127,6 +127,7 @@ S.push({ id: 'fsolve', title: 'Solving trig equations and triangles: atan2, law 
 
 /* ------------------------------------------------------------------ CALCULUS */
 S.push({ id: 'fderiv', title: 'Derivatives: table, chain rule, time derivatives of q(t)', kw: 'derivative differentiate d/dx sin cos tan arcsin arccos arctan atan2 exponential ln log power rule product rule quotient rule chain rule time derivative qdot qddot partial derivative jacobian gradient total derivative lagrange d/dt', html: T`
+<p><a class="btn" href="#c/calculus">Derivative calculator: type a function, get the derivative with steps →</a> <a class="btn" href="#c/calculus/dt2">d/dt of a 2-link arm →</a></p>
 <h3>Table</h3>
 <table class="grid">
 <tr><th>\(f(x)\)</th><th>\(f'(x)\)</th></tr>
@@ -173,6 +174,7 @@ S.push({ id: 'fderiv', title: 'Derivatives: table, chain rule, time derivatives 
 <p>Maximum if \(f''(x) \lt 0\), minimum if \(f''(x) \gt 0\). Example: peak speed of a trajectory is where \(\ddot q = 0\).</p>` });
 
 S.push({ id: 'finteg', title: 'Integrals: table, by parts, constant acceleration', kw: 'integral integrate antiderivative table sin cos sin^2 cos^2 exponential ln by parts definite area constant acceleration kinematics position velocity', html: T`
+<p><a class="btn" href="#c/calculus/isin2">Integral calculator: indefinite or definite, with steps →</a></p>
 <h3>Table (add \(+C\))</h3>
 <table class="grid">
 <tr><th>\(f(x)\)</th><th>\(\int f(x)\,dx\)</th></tr>
