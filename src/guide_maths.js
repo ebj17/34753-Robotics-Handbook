@@ -485,6 +485,116 @@ S.push({ id: 'fmech', title: 'Mechanics formulas: energy, inertia, parallel axis
 \[ J_{eff} = J_m + \frac{J_l}{n^2} \]
 <p>\(g = 9.81\ \mathrm{m/s^2}\).</p>` });
 
+/* ------------------------------------------------------------------ SCRATCHPAD NOTATION */
+/* Copy-ready scripts for the Matrix scratchpad (calc 'matlab'), the Symbolic calculator ('symcas') and the
+   Derivative & integral calculator ('calculus'). Every example is run by runall.js check (SP_EXAMPLES). */
+{
+  const esc = x => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const EX = [];
+  const ex = (calc, title, src, extra) => { const vals = calc === 'calculus' ? Object.assign({ op: 'd', f: src, x: 'x', n: '1', lim: '', tv: '', vals: '' }, extra || {}) : Object.assign({ src, vals: '' }, extra || {}); EX.push({ calc, title, src, vals });
+    const shown = calc === 'calculus' ? src : src;
+    return '<div class="spex"><div class="sphead"><b>' + title + '</b> <span class="spbtns"><button class="spcopy" type="button">Copy</button> <a class="btn" href="#c/' + calc + '/~' + encodeURIComponent(JSON.stringify(vals)) + '">Run it →</a></span></div><pre class="spcode">' + esc(shown) + '</pre></div>'; };
+  const MX = 'matlab', SYC = 'symcas', CAL = 'calculus';
+  const html =
+'<p>Three calculators take typed lines. <a href="#c/matlab">Matrix scratchpad</a> works with numbers, <a href="#c/symcas">Symbolic calculator</a> works with letters, and <a href="#c/calculus">Derivative &amp; integral calculator</a> does calculus with steps. <b>Copy</b> puts a script on the clipboard, and <b>Run it</b> opens the calculator with the script filled in. Lines starting with <code>%</code> are comments, and the <code>% →</code> comments show what the line gives.</p>' +
+
+'<h3>1. Writing numbers, vectors and matrices (Matrix scratchpad)</h3>' +
+'<table class="grid"><tr><th>You want</th><th>Type</th></tr>' +
+'<tr><td>Store a result</td><td><code>A = expression</code>, one per line. A trailing <code>;</code> hides the line</td></tr>' +
+'<tr><td>Matrix, row by row</td><td><code>[1 2 3; 4 5 6; 7 8 10]</code>. A space or comma between entries, <code>;</code> (or a new line) between rows</td></tr>' +
+'<tr><td>Column vector</td><td><code>[1; 2; 3]</code></td></tr>' +
+'<tr><td>Row vector</td><td><code>[1 2 3]</code></td></tr>' +
+'<tr><td>Entry (1-based)</td><td><code>A(2,3)</code> (row 2, column 3), <code>T(1,4)</code> (x of the origin)</td></tr>' +
+'<tr><td>Constants and scalar functions</td><td><code>pi</code>, <code>sqrt(2)</code>, <code>sind(30)</code> <code>cosd</code> <code>tand</code> (degrees), <code>sin(pi/6)</code> (radians), <code>atan2d(y, x)</code>, <code>acosd</code>, <code>deg(x)</code>, <code>rad(x)</code>, <code>abs</code>, <code>exp</code>, <code>ln</code>, <code>x^2</code></td></tr>' +
+'<tr><td>Identity, zeros</td><td><code>eye(3)</code>, <code>zeros(2, 3)</code></td></tr></table>' +
+ex(MX, 'Matrices and vectors', '% rows separated by ;\nA = [1 2 3; 4 5 6; 7 8 10]\n% same matrix, one row per line\nB = [1 2 3\n     4 5 6\n     7 8 10]\nv = [1; 2; 3]\nw = [1 -2 3]\nA(2,3)   % → 6\nx = sind(30) + sqrt(2)*cosd(45)   % → 1.5') +
+'<div class="trap"><b>Minus signs inside [ ].</b> <code>[1 -2 3]</code> is three entries (1, −2, 3), but <code>[1 - 2 3]</code> is two entries (−1, 3), as in Matlab. Write a negative entry with no space after the minus.</div>' +
+
+'<h3>2. Matrix operations</h3>' +
+'<table class="grid"><tr><th>Operation</th><th>Type</th></tr>' +
+'<tr><td>Product, sum, scalar</td><td><code>A*B</code>, <code>A + B</code>, <code>2*A</code>, <code>A/2</code></td></tr>' +
+'<tr><td>Transpose</td><td><code>A\'</code>, <code>T(A)</code> or <code>transpose(A)</code></td></tr>' +
+'<tr><td>Inverse</td><td><code>inv(A)</code> or <code>A^-1</code></td></tr>' +
+'<tr><td>Determinant, rank, pseudo-inverse</td><td><code>det(A)</code>, <code>rank(A)</code>, <code>pinv(J)</code></td></tr>' +
+'<tr><td>Power</td><td><code>A^2</code></td></tr>' +
+'<tr><td>Solve A x = b</td><td><code>inv(A)*b</code> (there is no backslash)</td></tr></table>' +
+ex(MX, 'Inverse, transpose, determinant, solve', 'A = [1 2 3; 4 5 6; 7 8 10]\nb = [1; 2; 3]\ndet(A)      % → -3\nAi = inv(A)\nA\'\ninv(A)*A    % → identity\nx = inv(A)*b\nJ = [1 2; 3 4; 5 6]\npinv(J)') +
+
+'<h3>3. Rotation matrices</h3>' +
+'<table class="grid"><tr><th>Rotation</th><th>Type</th></tr>' +
+'<tr><td>Basic 3×3 rotation (angle in <b>degrees</b>)</td><td><code>rotx(30)</code>, <code>roty(-90)</code>, <code>rotz(45)</code></td></tr>' +
+'<tr><td>Basic 4×4 homogeneous rotation</td><td><code>Hrotx(30)</code>, <code>Hroty</code>, <code>Hrotz</code></td></tr>' +
+'<tr><td>About current axes (post-multiply)</td><td><code>rotz(30)*roty(45)</code></td></tr>' +
+'<tr><td>About fixed axes (pre-multiply)</td><td><code>roty(45)*rotz(30)</code></td></tr>' +
+'<tr><td>Roll-pitch-yaw angles of R</td><td><code>rpy(R)</code> → <code>[φ θ ψ]</code> with R = R<sub>z,φ</sub> R<sub>y,θ</sub> R<sub>x,ψ</sub></td></tr>' +
+'<tr><td>ZYZ Euler angles of R</td><td><code>zyz(R)</code> → <code>[φ θ ψ]</code> with R = R<sub>z,φ</sub> R<sub>y,θ</sub> R<sub>z,ψ</sub></td></tr></table>' +
+ex(MX, 'Compose rotations and get the angles back', 'R = rotz(30)*roty(45)*rotx(10)\nrpy(R)      % → [30 45 10]\nR\'*R        % → identity\ndet(R)      % → 1\nRe = rotz(20)*roty(40)*rotz(60)\nzyz(Re)     % → [20 40 60]') +
+'<div class="trap"><b>Degrees.</b> <code>rotx</code>, <code>roty</code>, <code>rotz</code>, <code>dh</code> and the <code>Hrot</code> functions take degrees. <code>rotx(pi/2)</code> rotates by 1.57°, not 90°. Write <code>rotx(90)</code>.</div>' +
+
+'<h3>4. Homogeneous transforms</h3>' +
+'<table class="grid"><tr><th>Transform</th><th>Type</th></tr>' +
+'<tr><td>Pure translation</td><td><code>trans(x, y, z)</code></td></tr>' +
+'<tr><td>From R and p</td><td><code>H(R, [px; py; pz])</code></td></tr>' +
+'<tr><td>Typed out</td><td><code>[r11 r12 r13 px; r21 r22 r23 py; r31 r32 r33 pz; 0 0 0 1]</code></td></tr>' +
+'<tr><td>Rotation part, origin part</td><td><code>R(T)</code> (3×3), <code>p(T)</code> (3×1)</td></tr>' +
+'<tr><td>Axes of the frame</td><td><code>xaxis(T)</code>, <code>yaxis(T)</code>, <code>zaxis(T)</code>, or <code>col(T, k)</code> for column k (first 3 rows)</td></tr>' +
+'<tr><td>DH link matrix</td><td><code>dh(θ, d, a, α)</code> (degrees) = Rot<sub>z,θ</sub> Trans<sub>z,d</sub> Trans<sub>x,a</sub> Rot<sub>x,α</sub></td></tr>' +
+'<tr><td>Inverse</td><td><code>inv(T)</code></td></tr></table>' +
+ex(MX, 'Build, chain and invert', 'T1 = Hrotz(90)*trans(1, 0, 0)\nT2 = H(rotx(30), [0; 0; 0.5])\nT = T1*T2\nR(T)\np(T)\nzaxis(T)\nTi = inv(T)\nT*Ti        % → identity') +
+ex(MX, 'Forward kinematics from a DH table (one dh per row)', '% row i: dh(theta_i, d_i, a_i, alpha_i)\nA1 = dh(30, 0.4, 0, 90)\nA2 = dh(45, 0, 0.5, 0)\nA3 = dh(-60, 0, 0.3, 0)\nT30 = A1*A2*A3\np(T30)      % → tool position in frame 0') +
+
+'<h3>5. Changing frames: chaining transforms and moving points</h3>' +
+'<p>Name each matrix after the frames it links: <code>TBC</code> = frame C seen from B (\\(T^B_C\\)). The inner letters cancel when you chain them, and an inverse swaps the two letters: \\(T^C_O = (T^B_C)^{-1}\\,T^B_O\\).</p>' +
+ex(MX, 'Object pose in the camera frame: ᶜT_O = (ᴮT_C)⁻¹ · ᴮT_O', '% camera pose in the base frame\nTBC = [1 0 0 0.5; 0 -1 0 0.2; 0 0 -1 1; 0 0 0 1]\n% object at (0.1, 0.1, 0.1) in the base frame, axes parallel to the base\nTBO = trans(0.1, 0.1, 0.1)\nTCO = inv(TBC)*TBO\np(TCO)      % → object position seen from the camera') +
+ex(MX, 'Transform a point (append a 1)', 'TBC = [1 0 0 0.5; 0 -1 0 0.2; 0 0 -1 1; 0 0 0 1]\n% point given in base coordinates → camera coordinates\npC = inv(TBC)*[0.1; 0.1; 0.1; 1]\n% point given in camera coordinates → base coordinates\npB = TBC*hom([0; 0; 0.8])   % hom() appends the 1') +
+ex(MX, 'A longer chain: world W, robot base B, camera C', '% both poses are given in the world frame\nTWB = trans(1, 0, 0)*Hrotz(90)\nTWC = trans(0.5, 0.5, 2)*Hrotx(180)\n% camera seen from the robot base: B ← W ← C\nTBC = inv(TWB)*TWC\n% ball 1.5 m in front of the camera → robot base coordinates\npB = TBC*[0; 0; 1.5; 1]   % → [0.5; 0.5; 0.5; 1]') +
+'<div class="trap"><b>Is the offset in the base frame or in the camera frame?</b> A translation measured in the base frame goes on the base side: \\(T^B_O = \\)<code>trans(...)</code>, then <code>inv(TBC)*TBO</code>. A translation measured along the camera axes goes on the right of the camera: \\(T^C_O = \\)<code>trans(...)</code> directly, and \\(T^B_O = \\)<code>TBC*trans(...)</code>.</div>' +
+
+'<h3>6. Vectors, cross products and Jacobian columns</h3>' +
+'<table class="grid"><tr><th>Operation</th><th>Type</th></tr>' +
+'<tr><td>Cross, dot</td><td><code>cross(a, b)</code>, <code>dot(a, b)</code></td></tr>' +
+'<tr><td>Length, unit vector</td><td><code>norm(v)</code>, <code>unit(v)</code></td></tr>' +
+'<tr><td>Skew-symmetric matrix S(v)</td><td><code>skew(v)</code>, so that <code>skew(a)*b</code> = <code>cross(a, b)</code></td></tr>' +
+'<tr><td>Angle between two vectors</td><td><code>acosd(dot(a, b)/(norm(a)*norm(b)))</code></td></tr></table>' +
+ex(MX, 'Vector basics', 'a = [1; 2; 3]\nb = [0; 1; -1]\ncross(a, b)     % → [-5; 1; 1]\nskew(a)*b       % → same\ndot(a, b)       % → -1\nnorm(a)\nunit(a)\nacosd(dot(a, b)/(norm(a)*norm(b)))') +
+'<p>Jacobian column i: revolute \\(J_{v,i} = z_{i-1} \\times (o_n - o_{i-1})\\), \\(J_{\\omega,i} = z_{i-1}\\); prismatic \\(J_{v,i} = z_{i-1}\\), \\(J_{\\omega,i} = 0\\). Here \\(z_{i-1}\\) = <code>zaxis(T(i-1)0)</code> and \\(o_{i-1}\\) = <code>p(T(i-1)0)</code>, with \\(z_0 = [0;0;1]\\), \\(o_0 = 0\\).</p>' +
+ex(MX, 'Jacobian of a 3R arm, column by column', 'T10 = dh(30, 0.4, 0, 90)\nT20 = T10*dh(45, 0, 0.5, 0)\nT30 = T20*dh(-60, 0, 0.3, 0)\nz0 = [0; 0; 1]\nJv1 = cross(z0, p(T30))\nJv2 = cross(zaxis(T10), p(T30) - p(T10))\nJv3 = cross(zaxis(T20), p(T30) - p(T20))\nJv = [Jv1(1) Jv2(1) Jv3(1); Jv1(2) Jv2(2) Jv3(2); Jv1(3) Jv2(3) Jv3(3)]\ndet(Jv)     % 0 means singular') +
+'<p class="mute small">The scratchpad also shows a product builder and a cross-product builder under the result: click matrices or columns instead of typing. For a full table-driven Jacobian use the Jacobian calculator.</p>' +
+
+'<h3>7. Letters: Symbolic calculator</h3>' +
+'<p>Same idea with letters such as <code>q1</code>, <code>theta</code>, <code>a1</code>, <code>d2</code>. Put <code>*</code> between factors (<code>a1*cos(q1)</code>). Numbers inside sin and cos are <b>degrees</b>. Some names differ from the Matrix scratchpad:</p>' +
+'<table class="grid"><tr><th>What</th><th>Matrix scratchpad (numbers)</th><th>Symbolic calculator (letters)</th></tr>' +
+'<tr><td>3×3 basic rotation</td><td><code>rotz(30)</code></td><td><code>Rz(q1)</code>, <code>Rx</code>, <code>Ry</code></td></tr>' +
+'<tr><td>4×4 basic rotation</td><td><code>Hrotz(30)</code></td><td><code>RotZ(q1)</code> (also <code>rotz</code>, which is 4×4 here)</td></tr>' +
+'<tr><td>Translation</td><td><code>trans(x, y, z)</code></td><td><code>Trans(x, y, z)</code>, <code>Tx(a)</code>, <code>Ty</code>, <code>Tz(d)</code></td></tr>' +
+'<tr><td>DH matrix</td><td><code>dh(30, d, a, 90)</code></td><td><code>dh(q1, d1, a1, 90)</code></td></tr>' +
+'<tr><td>Build H from R and p</td><td><code>H(R, p)</code></td><td><code>H(R, p)</code> or <code>[Rz(q) [a; b; c]; 0 0 0 1]</code></td></tr>' +
+'<tr><td>Position of T</td><td><code>p(T)</code></td><td><code>[T(1,4); T(2,4); T(3,4)]</code></td></tr>' +
+'<tr><td>Inverse, transpose, det</td><td colspan="2"><code>inv(A)</code>, <code>A\'</code>, <code>det(A)</code>, <code>cross(a, b)</code>, <code>dot(a, b)</code>, <code>A(1,4)</code> in both</td></tr>' +
+'<tr><td>Calculus</td><td>none</td><td><code>diff(f, q1)</code>, <code>jacobian([f1; f2], [q1, q2])</code>, <code>subs(f, q1, 30)</code></td></tr>' +
+'<tr><td>Control</td><td>none</td><td><code>feedback(G, H)</code>, <code>series</code>, <code>parallel</code>, <code>lim0(X)</code> (s → 0), <code>num</code>, <code>den</code></td></tr></table>' +
+ex(SYC, 'Planar RR arm in letters: FK, Jacobian, singularity', 'T = dh(q1, 0, a1, 0) * dh(q2, 0, a2, 0)\np = [T(1,4); T(2,4)]\nJ = jacobian(p, [q1, q2])\ndet(J)\nsubs(det(J), q2, 90)') +
+ex(SYC, 'Frame change in letters: ᶜT_O = (ᴮT_C)⁻¹ · Trans', 'TBC = [Rz(q) [a; b; c]; 0 0 0 1]\nTCO = inv(TBC) * Trans(x, y, z)') +
+ex(SYC, 'Jacobian column with letters: z₀ × (o₂ − o₀)', 'z0 = [0; 0; 1]\no2 = [a1*cos(q1) + a2*cos(q1+q2); a1*sin(q1) + a2*sin(q1+q2); 0]\ncross(z0, o2)\ndiff(a1*cos(q1) + a2*cos(q1+q2), q1)') +
+ex(SYC, 'Closed loop and steady-state error', 'G = K/(s*(Jm*s + B))\nCL = feedback(G, 1)\nden(CL)\nstep_error = lim0(1 - CL)\nramp_error = lim0((1 - CL)/s)') +
+'<div class="trap"><b>Names are kept from line to line.</b> Once <code>J = …</code> is a matrix, a later <code>J*s</code> means that matrix. Give the motor inertia another name, such as <code>Jm</code>.</div>' +
+
+'<h3>8. Derivatives and integrals (Derivative &amp; integral calculator)</h3>' +
+'<p>Pick the operation, type the function(s), one per line, and the variable. This calculator works in <b>radians</b>: write <code>30deg</code> or <code>pi/6</code>. Velocities are <code>q1dot</code> (or <code>qd1</code>) and accelerations <code>q1ddot</code>. Nest with <code>diff(f, x)</code>, <code>int(f, x, a, b)</code> and <code>subs(f, x, 2)</code>.</p>' +
+'<table class="grid"><tr><th>You want</th><th>Operation</th><th>Function</th><th>Variable / limits</th></tr>' +
+'<tr><td>∂/∂q₁</td><td>Derivative</td><td><code>L1*cos(q1) + t^2</code></td><td><code>q1</code></td></tr>' +
+'<tr><td>d/dt of q(t) (chain rule)</td><td>Time derivative</td><td><code>L1*cos(q1) + L2*cos(q1+q2)</code></td><td>none</td></tr>' +
+'<tr><td>Second derivative</td><td>any</td><td>…</td><td>Order = 2</td></tr>' +
+'<tr><td>Definite integral</td><td>Integral</td><td><code>v0 + a*t</code></td><td><code>t</code>, limits <code>0, T</code></td></tr>' +
+'<tr><td>Numbers at the end</td><td colspan="3">Values box: <code>q1 = 30deg, L1 = 0.5, q1dot = 2</code></td></tr></table>' +
+ex(CAL, 'Tip velocity of a 2-link arm: d/dt of x and y', 'L1*cos(q1) + L2*cos(q1+q2)\nL1*sin(q1) + L2*sin(q1+q2)', { op: 'dt', x: '', vals: 'q1 = 30deg, q2 = 45deg, L1 = 1, L2 = 0.8, q1dot = 0.5, q2dot = -0.2' }) +
+ex(CAL, 'Partial derivative ∂/∂q₁', 'L1*cos(q1) + t^2', { op: 'd', x: 'q1' }) +
+ex(CAL, 'Definite integral ∫₀ᵀ (v0 + a t) dt', 'v0 + a*t', { op: 'i', x: 't', lim: '0, T', vals: 'v0 = 2, a = 0.5, T = 4' }) +
+ex(CAL, 'Lagrange term d/dt(∂K/∂q̇)', 'diff(1/2*m*L^2*qdot^2, qdot)', { op: 'dt', x: '', tv: 'q' });
+  S.push({ id: 'fscratch', title: 'Scratchpad notation: how to type each calculation', kw: 'scratchpad notation syntax matlab type write matrix row separator semicolon vector inverse inv transpose det product trans rotx roty rotz hrotz dh H R p cross dot norm unit skew xaxis zaxis col rpy zyz hom chain transform frame change camera base object point jacobian column symbolic letters diff jacobian subs feedback lim0 derivative integral copy run', html, examples: EX });
+  G.SP_EXAMPLES = EX;
+}
+
 G.GUIDE = G.GUIDE || {};
-G.GUIDE.maths = { title: 'Maths formulas', badge: 'reference', sections: S, problems: [], lead: 'Every formula the exam leans on, divided by topic: angles and exact values, trig identities, atan2 and triangle solving, derivatives and integrals, approximations, vectors, matrices, rotation and homogeneous matrices, polynomial roots, complex numbers, Laplace transforms, system response and mechanics. Type in the filter to narrow this page; the search box at the top searches the whole handbook.', ph: 'Filter formulas, e.g. atan2, double angle, inverse, cross, Laplace…' };
+G.GUIDE.maths = { title: 'Maths formulas', badge: 'reference', sections: S, problems: [], lead: 'Every formula the exam leans on, divided by topic: angles and exact values, trig identities, atan2 and triangle solving, derivatives and integrals, approximations, vectors, matrices, rotation and homogeneous matrices, polynomial roots, complex numbers, Laplace transforms, system response and mechanics, plus how to type each calculation in the Scratchpad. Type in the filter to narrow this page; the search box at the top searches the whole handbook.', ph: 'Filter formulas, e.g. atan2, double angle, inverse, cross, Laplace…' };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

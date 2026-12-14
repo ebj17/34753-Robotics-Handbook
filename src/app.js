@@ -158,7 +158,8 @@ function compute(c, card) {
     try { a.fn(el, ctx); } catch (e) { el.innerHTML = '<div class="warn">Drawing failed: ' + esc(e.message) + '</div>'; console.error(e); } });
 }
 function loadPreset(c, card, pid) {
-  const p = c.presets.find(x => x.id === pid);
+  let p = c.presets.find(x => x.id === pid);
+  if (!p && pid && pid[0] === '~') { try { p = { id: '', vals: JSON.parse(decodeURIComponent(pid.slice(1))) }; } catch (e) { p = null; } } // script sent from a guide page (Run it)
   const vals = {}; c.inputs.forEach(i => vals[i.id] = i.def); if (p) Object.assign(vals, p.vals);
   c.inputs.forEach(i => { const el = $('#' + c.id + '__' + i.id, card); el.value = vals[i.id] == null ? '' : vals[i.id]; });
   card.querySelectorAll('.dhwrap').forEach(dhRender); card.querySelectorAll('.edwrap').forEach(w => w._render());
@@ -243,6 +244,11 @@ function guidePage(gid, item) {
   if (window.renderMathInElement) window.renderMathInElement(main, { delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }], throwOnError: false });
   const filt = () => { const words = $('#gfilter').value.toLowerCase().trim().split(/\s+/).filter(w => w); let n = 0; main.querySelectorAll('.gitem').forEach(el => { const ok = words.every(w => el.dataset.text.includes(w)); el.hidden = !ok; if (ok) n++; }); main.querySelectorAll('.gpart').forEach(h => { let el = h.nextElementSibling, any = false; while (el && el.classList.contains('gitem')) { if (!el.hidden) any = true; el = el.nextElementSibling; } h.hidden = !any; }); $('#gcount').textContent = words.length ? n + ' match' + (n === 1 ? '' : 'es') : ''; };
   $('#gfilter').addEventListener('input', filt);
+  main.querySelectorAll('.spcopy').forEach(b => b.addEventListener('click', () => {
+    const txt = b.closest('.spex').querySelector('.spcode').textContent, done = ok => { b.textContent = ok ? 'Copied ✓' : 'Select and copy'; setTimeout(() => b.textContent = 'Copy', 1500); };
+    const fallback = () => { const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) {} ta.remove(); done(ok); };
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(txt).then(() => done(true), fallback); else fallback();
+  }));
   if ($('#ghide')) $('#ghide').addEventListener('change', e => main.querySelectorAll('details.gsol').forEach(d => d.open = !e.target.checked));
   if (item) { const el = $('#g-' + item); if (el) { el.scrollIntoView({ block: 'start' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1200); return; } }
   window.scrollTo(0, 0);
