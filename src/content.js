@@ -5,7 +5,7 @@ const TOPICS = [
   { id: 'rot', n: 1, title: 'Rotations & homogeneous transforms', short: 'Rotations', lect: 'Lecture 2 · Week 2 exercises', kw: 'rotation matrix homogeneous transformation fixed current axis pre post multiply euler rpy roll pitch yaw axis angle frame observation inverse' },
   { id: 'dh', n: 2, title: 'Denavit–Hartenberg & forward kinematics', short: 'DH & FK', lect: 'Lecture 3 · Week 3 exercises', kw: 'denavit hartenberg dh parameters theta d a alpha link joint forward kinematics stanford puma table' },
   { id: 'ik', n: 3, title: 'Inverse kinematics', short: 'Inverse kinematics', lect: 'Lecture 3 · Week 3 exercises', kw: 'inverse kinematics law of cosines elbow up down atan2 wrist decoupling spherical wrist' },
-  { id: 'vel', n: 4, title: 'Velocity kinematics & the Jacobian', short: 'Jacobian', lect: 'Lecture 4 · Week 4 exercises', kw: 'jacobian velocity angular linear skew singularity pseudoinverse statics torque force' },
+  { id: 'vel', n: 4, title: 'Velocity kinematics & the Jacobian', short: 'Jacobian', lect: 'Lecture 4 · Week 4 exercises', kw: 'jacobian velocity angular linear skew singularity pseudoinverse statics torque force euler rates rotation sequence omega theta dot angular velocity of a frame' },
   { id: 'traj', n: 5, title: 'Trajectory planning', short: 'Trajectories', lect: 'Lecture 6 (part 1)', kw: 'trajectory cubic quintic polynomial jerk acceleration velocity profile constant jerk path interpolation' },
   { id: 'dyn', n: 6, title: 'Manipulator dynamics (Euler–Lagrange)', short: 'Dynamics', lect: 'Lecture 6 (part 2) · Week 6 exercises', kw: 'dynamics euler lagrange kinetic potential energy inertia matrix christoffel coriolis gravity torque' },
   { id: 'ctrl', n: 7, title: 'Control: transfer functions, PID, DC motor joints', short: 'Control', lect: 'Control lecture · Control exercises (week 7)', kw: 'control transfer function laplace pid proportional integral derivative steady state error final value theorem dc motor gear independent joint poles damping' },
@@ -40,6 +40,7 @@ NOTES.rot = `
 <li>Roll-pitch-yaw: R = R<sub>z,φ</sub>R<sub>y,θ</sub>R<sub>x,ψ</sub> (= fixed-axis x→y→z); θ = atan2(−r₃₁, ±√(r₁₁² + r₂₁²)); singular at θ = ±90°.</li>
 <li>Axis-angle: R<sub>k,θ</sub> = I + sin θ S(k) + (1 − cos θ) S(k)².</li>
 </ul>
+<div class="callout">Angular velocity of a rotation sequence (ω as a function of θ̇₁, θ̇₂, θ̇₃): <a href="#c/angvel">rotation-sequence ω calculator</a>.</div>
 </div>
 </div>`;
 NOTES.dh = `
@@ -102,7 +103,8 @@ NOTES.vel = `
 <p>S(ω) = [0 −ω<sub>z</sub> ω<sub>y</sub>; ω<sub>z</sub> 0 −ω<sub>x</sub>; −ω<sub>y</sub> ω<sub>x</sub> 0], S(ω)r = ω × r, Ṙ = S(ω)R, S + Sᵀ = 0, R S(a) Rᵀ = S(Ra).</p>
 <h3>Angular velocities add (in a common frame)</h3>
 <p>ω<sub>0,n</sub><sup>0</sup> = ω<sub>0,1</sub><sup>0</sup> + R₁⁰ω<sub>1,2</sub><sup>1</sup> + … + R<sub>n−1</sub><sup>0</sup>ω<sub>n−1,n</sub><sup>n−1</sup>.</p>
-<p>For an Euler sequence: each rate θ̇<sub>i</sub> contributes θ̇<sub>i</sub> × (its rotation axis expressed in frame 0 at that moment).</p>
+<p>For a rotation sequence (Euler angles, RPY, exam “find ω as a function of θ̇₁, θ̇₂, θ̇₃”): write R = A·R<sub>a,θ</sub>·B; then θ̇ contributes θ̇·(column a of A), A = every factor to its left. Current-axis rotation → the matching column of the rotation built so far (x, y or z, not always z); world-axis rotation → the fixed axis.</p>
+<div class="callout"><a href="#c/angvel">Angular velocity from a rotation sequence</a>: R step by step, each term θ̇<sub>i</sub>u<sub>i</sub>, ω in letters or numbers.</div>
 <h3>Geometric Jacobian</h3>
 <p>ξ = [v; ω] = J(q) q̇, J = [J₁ … J<sub>n</sub>]</p>
 <ul><li>Revolute i: J<sub>i</sub> = [z<sub>i−1</sub> × (o<sub>n</sub> − o<sub>i−1</sub>); z<sub>i−1</sub>]</li><li>Prismatic i: J<sub>i</sub> = [z<sub>i−1</sub>; 0]</li></ul>
@@ -310,7 +312,7 @@ const FINDER = [
   { src: 'Exam 2019 (held May 2020)', items: [
     ['P1', 'DH parameters from a partial matrix', 'dhA', 'e19p1', 'ok'],
     ['P2 Q1', 'R₂⁰ = R₁⁰R₂¹ with fixed/current rotations', 'compose', 'e19p2', 'part'],
-    ['P2 Q2', 'Angular velocity ω₀,₂ (symbolic: θ̇₁ about x₁, θ̇₂ about the current y, θ̇₃ about the current z, all mapped by R₁⁰)', null, null, 'concept'],
+    ['P2 Q1–Q2', 'R₂⁰ and the angular velocity ω₀,₂⁰ as a function of θ̇₁, θ̇₂, θ̇₃', 'angvel', 'e19p2', 'ok'],
     ['P3', 'Piecewise acceleration: v_max, s(3), T, max jerk', 'profile', 'e19p3', 'ok'],
     ['P4.1', 'Task frame from three points', 'task', 'e19p41', 'ok'],
     ['P4.2–4.3', 'Object in camera frame and pixels', 'proj', 'e19p4', 'ok'],

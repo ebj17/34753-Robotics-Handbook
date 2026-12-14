@@ -671,7 +671,7 @@ RB.backproject = function (r, c, z, cam, conv) {
    mode 'plane': P0 origin, P1 on x-axis, P2 anywhere in xy-plane (Gram–Schmidt) */
 RB.frame3 = function (P0, P1, P2, mode) {
   let vx = RB.unit(RB.sub(P1, P0)), vy, vz;
-  if (mode === 'plane') { vz = RB.unit(RB.cross(vx, RB.sub(P2, P0))); vy = RB.cross(vz, vx); }
+  if (mode === 'plane' || mode === 'ortho') { vz = RB.unit(RB.cross(vx, RB.sub(P2, P0))); vy = RB.cross(vz, vx); }
   else { vy = RB.unit(RB.sub(P2, P0)); vz = RB.cross(vx, vy); }
   const R = [[vx[0], vy[0], vz[0]], [vx[1], vy[1], vz[1]], [vx[2], vy[2], vz[2]]];
   return { vx, vy, vz, H: RB.H(R, P0), orthErr: Math.abs(RB.dot(vx, vy)) };

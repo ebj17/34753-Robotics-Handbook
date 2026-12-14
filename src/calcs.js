@@ -223,11 +223,12 @@ add({
 
 add({
   id: 'matlab', topic: 'tools', title: 'Matrix scratchpad (Matlab-like)',
-  desc: 'Assign with <code>name = expression</code>, one per line (a trailing <code>;</code> hides the line). Matrices: <code>[1 0 0; 0 1 0; 0 0 1]</code>. Functions: <code>inv, T or \'</code> (transpose), <code>det, rank, pinv, norm, unit, cross, dot, skew, eye, rotx/roty/rotz(deg), Hrotx/Hroty/Hrotz(deg), trans(x,y,z), dh(θ,d,a,α), H(R,p), R(H), p(H), hom(v), rpy(R), zyz(R)</code>, scalar <code>sind, cosd, atan2d, sqrt, pi …</code>. Indexing: <code>A(2,4)</code>.',
+  desc: 'Assign with <code>name = expression</code>, one per line (a trailing <code>;</code> hides the line). Matrices: <code>[1 0 0; 0 1 0; 0 0 1]</code>. Functions: <code>inv, T or \'</code> (transpose), <code>det, rank, pinv, norm, unit, cross, dot, skew, eye, rotx/roty/rotz(deg), Hrotx/Hroty/Hrotz(deg), trans(x,y,z), dh(θ,d,a,α), H(R,p), R(H), p(H), hom(v), rpy(R), zyz(R)</code>, scalar <code>sind, cosd, atan2d, sqrt, pi …</code>. Indexing: <code>A(2,4)</code>. <b>Cross products</b>: <code>cross(a, b)</code>, <code>col(T, 3)</code> / <code>zaxis(T)</code> (a column, first 3 rows), <code>normalize</code>; or define the matrices / vectors and use the cross-product builder below the result (pick any vector or any column of a matrix, e.g. z of T₁⁰ × (o₂ − o₁), with the determinant written out). For cross products with letters use the Symbolic calculator.',
   inputs: [{ id: 'src', label: 'Script', type: 'area', rows: 9, def: 'A = rotz(30)*rotx(60)\nT01 = H(A, [1 2 3])\ninv(T01)' }],
   presets: [
     { id: 'wk4p1', name: 'Week 4 P1: velocity v₀ = R₁⁰ v₁', vals: { src: 'H10 = [0 -1 0 1; 1 0 0 -1; 0 0 1 0; 0 0 0 1]\nv1 = [3; 1; 0]\nv0 = R(H10)*v1' }, expect: 'v₀ = (−1, 3, 0)' },
     { id: 'e16p4', name: 'Exam 2016 P4.2 and P4.4', vals: { src: '% 4.2  particle velocity in frame 0, q1 = q2 = 60°\nT20 = dh(60,0,0.1,0)*dh(60,0,0.1,0)\nv0 = R(T20)*[0.5; 0.5; 0]\n% 4.4  ball in robot base frame (solution: Tw0*inv(Twc)*p)\nTw0 = [0 1 0 0; 1 0 0 0.3; 0 0 -1 0; 0 0 0 1]\nTwc = [1 0 0 0.1; 0 1 0 -0.1; 0 0 1 0.5; 0 0 0 1]\npr = Tw0*inv(Twc)*[-0.3; -0.1; 0.8; 1]' }, expect: '4.2: v₀ = (−0.683, 0.183, 0); 4.4: p = (0, −0.1, −0.3)' },
+    { id: 'cross', name: 'Cross products: Jacobian column z₀ × (o₂ − o₀) from T matrices', vals: { src: 'T10 = dh(30,0,1,0)\nT20 = dh(30,0,1,0)*dh(45,0,1,0)\nz0 = [0; 0; 1]\nJv1 = cross(z0, p(T20))\nJv2 = cross(zaxis(T10), p(T20) - p(T10))' }, expect: 'Jv1 = (−1.466, 1.125, 0), Jv2 = (−0.966, 0.259, 0); the builder below picks columns by clicking' },
     { id: 'm4', name: 'Exam 2020 P4.3 stereo: P in base frame', vals: { src: 'z = 0.1/(0.05/1 - (-0.05)/1)\nPc1 = [0.05*z/1; 0; z; 1]\nTc1B = [1 0 0 0.4; 0 -1 0 0.2; 0 0 -1 1; 0 0 0 1]\nPB = Tc1B*Pc1' }, expect: 'z = 1, P_B = (0.45, 0.2, 0)' }
   ],
   run(v, o) {
@@ -242,6 +243,8 @@ add({
     if (!mats.length) return;
     o.title('Product builder <span class="mute small">click a matrix to append it; ⁻¹ / ᵀ / ✕ on each factor</span>');
     o.viz((el, ctx) => matChain(el, ctx, env, mats));
+    const vsrc = crossSources(env, mats);
+    if (vsrc.length) { o.title('Cross-product builder <span class="mute small">pick two vectors (or columns of a matrix: x, y, z axis or origin o), optionally minus another, e.g. z₀ × (o₂ − o₀)</span>'); o.viz((el, ctx) => crossBuilder(el, ctx, vsrc)); }
     const isH = M => M.length === 4 && M[0].length === 4 && Math.abs(M[3][3] - 1) < 1e-9 && Math.abs(M[3][0]) + Math.abs(M[3][1]) + Math.abs(M[3][2]) < 1e-9;
     const Hs = mats.filter(k => isH(env[k])), Ps = mats.filter(k => { const M = env[k]; return (M.length === 3 || M.length === 4) && M[0].length === 1; });
     if (Hs.length || Ps.length) {
@@ -255,6 +258,35 @@ add({
   }
 });
 
+/* vectors available to the cross-product builder: 3/4-vectors and columns of 3×3 / 4×4 matrices */
+function crossSources(env, names) {
+  const out = [];
+  names.forEach(n => { const M = env[n]; const r = M.length, c = M[0].length;
+    if ((r === 3 || r === 4) && c === 1) out.push({ id: n, label: n, v: M.slice(0, 3).map(x => x[0]) });
+    else if (r === 1 && (c === 3 || c === 4)) out.push({ id: n, label: n, v: M[0].slice(0, 3) });
+    else if ((r === 3 || r === 4) && (c === 3 || c === 4)) ['x', 'y', 'z', 'o'].slice(0, c).forEach((ax, j) => out.push({ id: n + ':' + j, label: n + ' ' + (ax === 'o' ? 'origin o' : ax + '-axis') + ' (col ' + (j + 1) + ')', v: M.slice(0, 3).map(x => x[j]) })); });
+  return out;
+}
+function crossBuilder(el, ctx, src) {
+  const st = VZ.state('cross:' + ctx.key, { a: src[0].id, b: (src[1] || src[0]).id, m: '' });
+  const get = id => (src.find(x => x.id === id) || {}).v;
+  if (!get(st.a)) st.a = src[0].id; if (!get(st.b)) st.b = src[0].id; if (st.m && !get(st.m)) st.m = '';
+  const sel = (k, none) => '<select data-k="' + k + '">' + (none ? '<option value="">(nothing)</option>' : '') + src.map(x => '<option value="' + UI.esc(x.id) + '"' + (st[k] === x.id ? ' selected' : '') + '>' + UI.esc(x.label) + '</option>').join('') + '</select>';
+  const a = get(st.a), b0 = get(st.b), m = st.m ? get(st.m) : null, b = m ? RB.sub(b0, m) : b0, c = RB.cross(a, b);
+  const n = x => f(x, 4).replace(/−/g, '-'), V = v => '\\begin{bmatrix}' + v.map(n).join(' \\\\ ') + '\\end{bmatrix}';
+  const nm = id => (src.find(x => x.id === id) || {}).label.replace(/ \(col \d\)/, '');
+  const tex = (m ? '\\text{' + nm(st.b) + '} - \\text{' + nm(st.m) + '} = ' + V(b0) + ' - ' + V(m) + ' = ' + V(b) + '\\\\[6pt]' : '') +
+    'a \\times b = \\begin{vmatrix} \\hat x & \\hat y & \\hat z \\\\ ' + a.map(n).join(' & ') + ' \\\\ ' + b.map(n).join(' & ') + ' \\end{vmatrix} = \\begin{bmatrix} (' + n(a[1]) + ')(' + n(b[2]) + ') - (' + n(a[2]) + ')(' + n(b[1]) + ') \\\\ (' + n(a[2]) + ')(' + n(b[0]) + ') - (' + n(a[0]) + ')(' + n(b[2]) + ') \\\\ (' + n(a[0]) + ')(' + n(b[1]) + ') - (' + n(a[1]) + ')(' + n(b[0]) + ') \\end{bmatrix} = ' + V(c);
+  const nc = RB.norm(c);
+  el.innerHTML = '<div class="dhbtns">a = ' + sel('a') + ' &nbsp;×&nbsp; ( b = ' + sel('b') + ' &nbsp;−&nbsp; ' + sel('m', true) + ' ) <button data-act="swap" title="b × a">swap</button></div>' +
+    '<div class="texblk">' + UI.tex('\\begin{gathered}' + tex + '\\end{gathered}', true) + '</div>' +
+    '<div class="note">|a × b| = ' + f(nc, 5) + (nc > 1e-12 ? ', unit(a × b) = ' + UI.vecHTML(RB.unit(c)) : '') + ', a · b = ' + f(RB.dot(a, b), 5) + ' &nbsp; <span class="mute">(a × b is perpendicular to both; b × a = −a × b)</span></div>' +
+    '<div class="dhbtns"><button data-act="save">Add “c = [' + c.map(n).join('; ') + ']” to the script</button></div>';
+  el.onchange = e => { const t = e.target.closest('select'); if (!t) return; st[t.dataset.k] = t.value; crossBuilder(el, ctx, src); };
+  el.onclick = e => { const btn = e.target.closest('button'); if (!btn) return; e.preventDefault();
+    if (btn.dataset.act === 'swap') { if (!st.m) { const t = st.a; st.a = st.b; st.b = t; } else { const t = st.a; st.a = st.b; st.b = t; st.m = ''; } return crossBuilder(el, ctx, src); }
+    if (btn.dataset.act === 'save') { let k = 1; const txt = ctx.raw('src'); while (new RegExp('^\\s*c' + k + '\\s*=', 'm').test(txt)) k++; ctx.set('src', txt.replace(/\s+$/, '') + '\nc' + k + ' = [' + c.map(n).join('; ') + ']'); } };
+}
 /* interactive product of named matrices */
 function matChain(el, ctx, env, names) {
   const st = VZ.state('chain:' + ctx.key, { list: [] }); st.list = st.list.filter(x => env[x.n]);
@@ -1361,11 +1393,47 @@ add({
       camScene(o, T, [{ p: PB, label: 'P', color: '#3ddc97' }], { base: true, extra: (S, ext) => { const T2 = RB.mul(T, RB.H(RB.eye(3), [B, 0, 0])); VZ.camera(S, T2, ext * 0.25, { label: 'c2', color: '#ff9f43' }); S.line(RB.pof(T2), PB, { color: '#ff9f43', w: 1, dash: true }); } }); }
   }
 });
+/* worked steps for the task frame: vectors, norms, cross products, stacked T, angle about z */
+function taskWorked(o, P0, P1, P2, mode, F) {
+  const n = x => f(x, 4).replace(/−/g, '-'), V = a => '\\begin{bmatrix}' + a.map(n).join(' \\\\ ') + '\\end{bmatrix}', T = s => o.h('<div class="texblk">' + UI.tex(s, true) + '</div>');
+  const p1n = mode === 'axes' || mode === 'ortho' ? 'P_x' : 'P_1', p2n = mode === 'axes' || mode === 'ortho' ? 'P_y' : 'P_2';
+  const dx = RB.sub(P1, P0), d2 = RB.sub(P2, P0);
+  o.title('Worked steps: the columns of T are the task axes and origin in base coordinates');
+  T('T_{task}^B = \\begin{bmatrix} \\hat x & \\hat y & \\hat z & P_0 \\\\ 0 & 0 & 0 & 1 \\end{bmatrix}');
+  o.p('<b>1. x-axis</b>: from P0 towards ' + (p1n === 'P_x' ? 'Px' : 'P1') + ', normalised.');
+  T('\\vec x = ' + p1n + ' - P_0 = ' + V(dx) + ',\\quad |\\vec x| = \\sqrt{' + dx.map(x => '(' + n(x) + ')^2').join(' + ') + '} = ' + n(RB.norm(dx)) + ',\\quad \\hat x = \\frac{\\vec x}{|\\vec x|} = ' + V(F.vx));
+  if (mode === 'axes') {
+    o.p('<b>2. y-axis</b>: from P0 towards Py, normalised.');
+    T('\\vec y = P_y - P_0 = ' + V(d2) + ',\\quad |\\vec y| = ' + n(RB.norm(d2)) + ',\\quad \\hat y = ' + V(F.vy));
+    o.p('<b>3. z-axis</b> = x̂ × ŷ (right-handed).'); T('\\hat z = \\hat x \\times \\hat y = ' + V(F.vz));
+    o.note('This mode stacks ŷ exactly as measured (as the 2017/2019 course solutions do). If x̂·ŷ ≠ 0, choose the re-orthogonalised mode.');
+  } else {
+    const yp = RB.unit(d2), cr = RB.cross(F.vx, mode === 'ortho' ? yp : d2);
+    if (mode === 'ortho') {
+      o.p('<b>2. Provisional y-axis</b>: from P0 towards Py, normalised.');
+      T("\\vec y = P_y - P_0 = " + V(d2) + ",\\quad |\\vec y| = " + n(RB.norm(d2)) + ",\\quad \\hat y' = " + V(yp));
+      o.p('<b>3. z-axis</b>: a cross product, which makes the frame right-handed.');
+      T("\\hat z = \\frac{\\hat x \\times \\hat y'}{|\\hat x \\times \\hat y'|} = \\frac{" + V(cr) + '}{' + n(RB.norm(cr)) + '} = ' + V(F.vz));
+      o.p('<b>4. Recompute y</b> so it is exactly perpendicular (measured points are never exactly at 90°, so ŷ′ is not used directly).');
+    } else {
+      o.p('<b>2. z-axis</b> from the cross product of the two in-plane directions (P2 is just some point in the plane, not on the y-axis).');
+      T('\\hat z = \\frac{\\overrightarrow{P_0P_1} \\times \\overrightarrow{P_0P_2}}{|\\overrightarrow{P_0P_1} \\times \\overrightarrow{P_0P_2}|},\\quad \\overrightarrow{P_0P_2} = ' + V(d2) + ',\\quad \\overrightarrow{P_0P_1} \\times \\overrightarrow{P_0P_2} = ' + V(RB.cross(dx, d2)) + '\\ \\Rightarrow\\ \\hat z = ' + V(F.vz));
+      o.p('<b>3. y-axis</b>: can only come from ẑ × x̂, never from P2 − P0 directly.');
+    }
+    T('\\hat y = \\hat z \\times \\hat x = ' + V(F.vy));
+  }
+  o.p('<b>' + (mode === 'ortho' ? 5 : 4) + '. Stack</b> the result:');
+  T('T_{task}^B = \\begin{bmatrix}' + [0, 1, 2].map(i => [F.vx[i], F.vy[i], F.vz[i], P0[i]].map(n).join(' & ')).join(' \\\\ ') + ' \\\\ 0 & 0 & 0 & 1\\end{bmatrix}');
+  if (Math.abs(F.vz[2] - 1) < 1e-3) { const th = Math.atan2(F.vx[1], F.vx[0]) / RB.D2R; T('\\text{Check: a pure rotation about } z \\text{ by } \\theta = \\operatorname{atan2}(' + n(F.vx[1]) + ',\\ ' + n(F.vx[0]) + ') \\approx ' + f(th, 2) + '^\\circ'); }
+  const ml = mode === 'axes' ? 'x = (Px - P0) / norm(Px - P0);\ny = (Py - P0) / norm(Py - P0);\nz = cross(x, y);' : mode === 'ortho' ? 'x = (Px - P0) / norm(Px - P0);\nz = cross(x, Py - P0);\nz = z / norm(z);\ny = cross(z, x);' : 'x = (P1 - P0) / norm(P1 - P0);\nz = cross(P1 - P0, P2 - P0);\nz = z / norm(z);\ny = cross(z, x);';
+  const nm = mode === 'plane' ? ['P1', 'P2'] : ['Px', 'Py'];
+  o.details('MATLAB', '<pre class="code">P0 = [' + P0.map(n).join('; ') + '];\n' + nm[0] + ' = [' + P1.map(n).join('; ') + '];\n' + nm[1] + ' = [' + P2.map(n).join('; ') + '];\n\n' + ml + '\n\nT = [x y z P0; 0 0 0 1]</pre>');
+}
 add({
   id: 'task', topic: 'vis', title: 'Task frame from three taught points (and camera ↔ task ↔ base chain)',
   desc: 'Mode “axes”: P0 origin, Px on the x-axis, Py on the y-axis: x = unit(Px − P0), y = unit(Py − P0), z = x × y (course solutions do not re-orthogonalise). Mode “plane”: P2 is just somewhere in the xy-plane: z = unit(x × (P2 − P0)), y = z × x.',
   inputs: [
-    { id: 'mode', label: 'Third point', type: 'select', opts: [['axes', 'Py lies on the y-axis'], ['plane', 'P2 lies in the xy-plane (Gram–Schmidt)']], def: 'axes' },
+    { id: 'mode', label: 'Third point', type: 'select', opts: [['axes', 'Py lies on the y-axis'], ['ortho', 'Py lies on the y-axis, re-orthogonalised (z = x̂ × ŷ′, then y = z × x)'], ['plane', 'P2 lies in the xy-plane (Gram–Schmidt)']], def: 'axes' },
     { id: 'P0', label: 'P0 (base)', type: 'text', def: '0.3 0.2 0.1' }, { id: 'P1', label: 'Px / P1 (base)', type: 'text', def: '0.6536 0.5536 0.1' }, { id: 'P2', label: 'Py / P2 (base)', type: 'text', def: '0.0879 0.4121 0.1' },
     { id: 'img', label: 'Optional: pixels of P0, Px, Py (3 lines r c) to get T_task^cam', type: 'area', rows: 3, def: '270 140\n270 390\n420 140' },
     { id: 'cam', label: 'Camera f_x f_y o_r o_c and depth z (OpenCV convention)', type: 'text', def: '500 500 320 240 1' },
@@ -1375,17 +1443,19 @@ add({
     { id: 'e17p4', name: 'Exam 2017 P4.1–4.4', vals: { mode: 'axes', P0: '0.3 0.2 0.1', P1: '0.6536 0.5536 0.1', P2: '0.0879 0.4121 0.1', img: '270 140\n270 390\n420 140', cam: '500 500 320 240 1', obj: '340 360' }, expect: 'T_task^B: x = (0.7071, 0.7071, 0), origin (0.3, 0.2, 0.1); T_task^C = [0 1 0 −0.1; 1 0 0 −0.2; 0 0 −1 1]; object = (0.5122, 0.6101, 0.1)' },
     { id: 'e19p41', name: 'Exam 2019 P4.1', vals: { mode: 'axes', P0: '0.25 0.25 0.1', P1: '0.4526 0.3357 0.1', P2: '0.0942 0.6184 0.1', img: '', cam: '', obj: '' }, expect: '[0.9210 −0.3895 0 0.25; 0.3896 0.9210 0 0.25; 0 0 1 0.1]' },
     { id: 'e20p41', name: 'Exam 2020 P4.1', vals: { mode: 'axes', P0: '0.25 0.25 0.15', P1: '0.4526 0.3357 0.15', P2: '0.0942 0.6184 0.15', img: '', cam: '', obj: '' }, expect: 'same rotation as 2019, origin (0.25, 0.25, 0.15)' },
+    { id: 'p4t1', name: 'Problem 4 Task1: P0, Px, Py (re-orthogonalised, MATLAB method)', vals: { mode: 'ortho', P0: '0.25 0.25 0.15', P1: '0.4526 0.3357 0.15', P2: '0.0942 0.6184 0.15', img: '', cam: '', obj: '' }, expect: '[0.9210 −0.3896 0 0.25; 0.3896 0.9210 0 0.25; 0 0 1 0.15], rotation ≈ 23° about z' },
+    { id: 'p4t2', name: 'Problem 4 Task2: P0, P1 on x, P2 in the plane (z = P0P1 × P0P2)', vals: { mode: 'plane', P0: '0.4 0.2 0.15', P1: '0.6388 0.224 0.15', P2: '0.5321 0.2903 0.15', img: '', cam: '', obj: '' }, expect: '[0.995 −0.100 0 0.40; 0.100 0.995 0 0.20; 0 0 1 0.15], rotation ≈ 5.7° about z' },
     { id: 'e20p42', name: 'Exam 2020 P4.2 (P2 in the plane)', vals: { mode: 'plane', P0: '0.4 0.2 0.15', P1: '0.6388 0.224 0.15', P2: '0.5321 0.2903 0.15', img: '', cam: '', obj: '' }, expect: 'x = (0.995, 0.1, 0), y = (−0.1, 0.995, 0), origin (0.4, 0.2, 0.15)' }
   ],
   run(v, o) {
     const P0 = RB.vec(v.raw('P0')), P1 = RB.vec(v.raw('P1')), P2 = RB.vec(v.raw('P2'));
     const F = RB.frame3(P0, P1, P2, v.raw('mode'));
-    o.steps(['x = (P1 − P0)/|P1 − P0| = ' + UI.vecHTML(F.vx), 'y = ' + UI.vecHTML(F.vy), 'z = ' + UI.vecHTML(F.vz)]);
+    taskWorked(o, P0, P1, P2, v.raw('mode'), F);
     o.mat(F.H, 'T<sub>task</sub><sup>B</sup>', null, { cl: H4 });
     const vis = { cam: null, obj: null };
     o.viz((el, ctx) => VZ.scene(el, ctx.key, S => {
       S.frame(RB.eye(4), 'B', { rel: 0.22 }); S.ground();
-      [[P0, 'P0'], [P1, v.raw('mode') === 'axes' ? 'Px' : 'P1'], [P2, v.raw('mode') === 'axes' ? 'Py' : 'P2']].forEach(([q, l], i) => S.pt(q, { color: VZ.PAL[i + 1], label: l }));
+      [[P0, 'P0'], [P1, v.raw('mode') !== 'plane' ? 'Px' : 'P1'], [P2, v.raw('mode') !== 'plane' ? 'Py' : 'P2']].forEach(([q, l], i) => S.pt(q, { color: VZ.PAL[i + 1], label: l }));
       S.line(P0, P1, { color: COL.x, w: 1, dash: true }); S.line(P0, P2, { color: COL.y, w: 1, dash: true });
       S.frame(F.H, 'task', { size: Math.max(RB.norm(RB.sub(P1, P0)), 0.05) * 0.8, name: 'task frame' });
       if (vis.cam) { VZ.camera(S, vis.cam, 0.15, { label: 'C' }); }

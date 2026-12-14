@@ -131,7 +131,7 @@ function binop(op, a, b) {
 const MF = {
   inv: a => RB.inv(asM(a)), transpose: a => RB.T(asM(a)), T: a => RB.T(asM(a)), det: a => RB.det(asM(a)), rank: a => RB.rank(asM(a)),
   pinv: a => RB.pinv(asM(a)).P, norm: a => RB.norm(vecOf(a)), unit: a => col(RB.unit(vecOf(a))),
-  cross: (a, b) => col(RB.cross(vecOf(a), vecOf(b))), dot: (a, b) => RB.dot(vecOf(a), vecOf(b)),
+  cross: (a, b) => col(RB.cross(vecOf(a), vecOf(b))), normalize: a => col(RB.unit(vecOf(a))), col: (A, k) => { const M = asM(A); const j = scalarOf(k) - 1; return col(M.slice(0, Math.min(3, M.length)).map(r => r[j])); }, xaxis: A => col(asM(A).slice(0, 3).map(r => r[0])), yaxis: A => col(asM(A).slice(0, 3).map(r => r[1])), zaxis: A => col(asM(A).slice(0, 3).map(r => r[2])), dot: (a, b) => RB.dot(vecOf(a), vecOf(b)),
   rotx: d => RB.rot('x', scalarOf(d)), roty: d => RB.rot('y', scalarOf(d)), rotz: d => RB.rot('z', scalarOf(d)),
   Hrotx: d => RB.Hrot('x', scalarOf(d)), Hroty: d => RB.Hrot('y', scalarOf(d)), Hrotz: d => RB.Hrot('z', scalarOf(d)),
   trans: (x, y, z) => RB.H(RB.eye(3), [scalarOf(x), scalarOf(y), scalarOf(z)]),

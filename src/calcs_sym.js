@@ -451,6 +451,7 @@ CALCS.push({
   ],
   presets: [
     { id: 'rr', name: 'Planar RR arm: T, position, Jacobian, singularity', vals: { src: 'T = dh(q1, 0, a1, 0) * dh(q2, 0, a2, 0)\np = [T(1,4); T(2,4)]\nJ = jacobian(p, [q1, q2])\ndet(J)', vals: '' }, expect: 'det J = a₁a₂s₂ (singular at θ₂ = 0°, 180°)' },
+    { id: 'cross', name: 'Cross product with letters: z₁ × (o₂ − o₁)', vals: { src: 'z1 = [0; 0; 1]\no1 = [a1*cos(q1); a1*sin(q1); 0]\no2 = [a1*cos(q1) + a2*cos(q1+q2); a1*sin(q1) + a2*sin(q1+q2); 0]\ncross(z1, o2 - o1)', vals: '' }, expect: '(−a₂s₁₂, a₂c₁₂, 0)' },
     { id: 'rot', name: 'Rotation composition in letters (Week 2 P2)', vals: { src: 'R = Ry(theta) * Rx(phi) * Rz(psi)\nR\' * R', vals: '' } },
     { id: 'invH', name: 'Inverse of a homogeneous transform', vals: { src: 'H = [Rz(q) [a; b; c]; 0 0 0 1]\ninv(H)', vals: '' }, expect: 'H⁻¹ = [Rᵀ −Rᵀp; 0 1]' },
     { id: 'stan', name: 'Stanford arm (first 3 joints): o₃ and J_v', vals: { src: 'T = dh(q1,0,0,-90) * dh(q2,d2,0,90) * dh(0,d3,0,0)\no = [T(1,4); T(2,4); T(3,4)]\nJv = jacobian(o, [q1, q2, d3])\ndet(Jv)', vals: '' } },

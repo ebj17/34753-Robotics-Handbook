@@ -860,7 +860,7 @@ RB.backproject = function (r, c, z, cam, conv) {
    mode 'plane': P0 origin, P1 on x-axis, P2 anywhere in xy-plane (Gram–Schmidt) */
 RB.frame3 = function (P0, P1, P2, mode) {
   let vx = RB.unit(RB.sub(P1, P0)), vy, vz;
-  if (mode === 'plane') { vz = RB.unit(RB.cross(vx, RB.sub(P2, P0))); vy = RB.cross(vz, vx); }
+  if (mode === 'plane' || mode === 'ortho') { vz = RB.unit(RB.cross(vx, RB.sub(P2, P0))); vy = RB.cross(vz, vx); }
   else { vy = RB.unit(RB.sub(P2, P0)); vz = RB.cross(vx, vy); }
   const R = [[vx[0], vy[0], vz[0]], [vx[1], vy[1], vz[1]], [vx[2], vy[2], vz[2]]];
   return { vx, vy, vz, H: RB.H(R, P0), orthErr: Math.abs(RB.dot(vx, vy)) };
@@ -1652,7 +1652,7 @@ function binop(op, a, b) {
 const MF = {
   inv: a => RB.inv(asM(a)), transpose: a => RB.T(asM(a)), T: a => RB.T(asM(a)), det: a => RB.det(asM(a)), rank: a => RB.rank(asM(a)),
   pinv: a => RB.pinv(asM(a)).P, norm: a => RB.norm(vecOf(a)), unit: a => col(RB.unit(vecOf(a))),
-  cross: (a, b) => col(RB.cross(vecOf(a), vecOf(b))), dot: (a, b) => RB.dot(vecOf(a), vecOf(b)),
+  cross: (a, b) => col(RB.cross(vecOf(a), vecOf(b))), normalize: a => col(RB.unit(vecOf(a))), col: (A, k) => { const M = asM(A); const j = scalarOf(k) - 1; return col(M.slice(0, Math.min(3, M.length)).map(r => r[j])); }, xaxis: A => col(asM(A).slice(0, 3).map(r => r[0])), yaxis: A => col(asM(A).slice(0, 3).map(r => r[1])), zaxis: A => col(asM(A).slice(0, 3).map(r => r[2])), dot: (a, b) => RB.dot(vecOf(a), vecOf(b)),
   rotx: d => RB.rot('x', scalarOf(d)), roty: d => RB.rot('y', scalarOf(d)), rotz: d => RB.rot('z', scalarOf(d)),
   Hrotx: d => RB.Hrot('x', scalarOf(d)), Hroty: d => RB.Hrot('y', scalarOf(d)), Hrotz: d => RB.Hrot('z', scalarOf(d)),
   trans: (x, y, z) => RB.H(RB.eye(3), [scalarOf(x), scalarOf(y), scalarOf(z)]),
@@ -2470,11 +2470,12 @@ add({
 
 add({
   id: 'matlab', topic: 'tools', title: 'Matrix scratchpad (Matlab-like)',
-  desc: 'Assign with <code>name = expression</code>, one per line (a trailing <code>;</code> hides the line). Matrices: <code>[1 0 0; 0 1 0; 0 0 1]</code>. Functions: <code>inv, T or \'</code> (transpose), <code>det, rank, pinv, norm, unit, cross, dot, skew, eye, rotx/roty/rotz(deg), Hrotx/Hroty/Hrotz(deg), trans(x,y,z), dh(θ,d,a,α), H(R,p), R(H), p(H), hom(v), rpy(R), zyz(R)</code>, scalar <code>sind, cosd, atan2d, sqrt, pi …</code>. Indexing: <code>A(2,4)</code>.',
+  desc: 'Assign with <code>name = expression</code>, one per line (a trailing <code>;</code> hides the line). Matrices: <code>[1 0 0; 0 1 0; 0 0 1]</code>. Functions: <code>inv, T or \'</code> (transpose), <code>det, rank, pinv, norm, unit, cross, dot, skew, eye, rotx/roty/rotz(deg), Hrotx/Hroty/Hrotz(deg), trans(x,y,z), dh(θ,d,a,α), H(R,p), R(H), p(H), hom(v), rpy(R), zyz(R)</code>, scalar <code>sind, cosd, atan2d, sqrt, pi …</code>. Indexing: <code>A(2,4)</code>. <b>Cross products</b>: <code>cross(a, b)</code>, <code>col(T, 3)</code> / <code>zaxis(T)</code> (a column, first 3 rows), <code>normalize</code>; or define the matrices / vectors and use the cross-product builder below the result (pick any vector or any column of a matrix, e.g. z of T₁⁰ × (o₂ − o₁), with the determinant written out). For cross products with letters use the Symbolic calculator.',
   inputs: [{ id: 'src', label: 'Script', type: 'area', rows: 9, def: 'A = rotz(30)*rotx(60)\nT01 = H(A, [1 2 3])\ninv(T01)' }],
   presets: [
     { id: 'wk4p1', name: 'Week 4 P1: velocity v₀ = R₁⁰ v₁', vals: { src: 'H10 = [0 -1 0 1; 1 0 0 -1; 0 0 1 0; 0 0 0 1]\nv1 = [3; 1; 0]\nv0 = R(H10)*v1' }, expect: 'v₀ = (−1, 3, 0)' },
     { id: 'e16p4', name: 'Exam 2016 P4.2 and P4.4', vals: { src: '% 4.2  particle velocity in frame 0, q1 = q2 = 60°\nT20 = dh(60,0,0.1,0)*dh(60,0,0.1,0)\nv0 = R(T20)*[0.5; 0.5; 0]\n% 4.4  ball in robot base frame (solution: Tw0*inv(Twc)*p)\nTw0 = [0 1 0 0; 1 0 0 0.3; 0 0 -1 0; 0 0 0 1]\nTwc = [1 0 0 0.1; 0 1 0 -0.1; 0 0 1 0.5; 0 0 0 1]\npr = Tw0*inv(Twc)*[-0.3; -0.1; 0.8; 1]' }, expect: '4.2: v₀ = (−0.683, 0.183, 0); 4.4: p = (0, −0.1, −0.3)' },
+    { id: 'cross', name: 'Cross products: Jacobian column z₀ × (o₂ − o₀) from T matrices', vals: { src: 'T10 = dh(30,0,1,0)\nT20 = dh(30,0,1,0)*dh(45,0,1,0)\nz0 = [0; 0; 1]\nJv1 = cross(z0, p(T20))\nJv2 = cross(zaxis(T10), p(T20) - p(T10))' }, expect: 'Jv1 = (−1.466, 1.125, 0), Jv2 = (−0.966, 0.259, 0); the builder below picks columns by clicking' },
     { id: 'm4', name: 'Exam 2020 P4.3 stereo: P in base frame', vals: { src: 'z = 0.1/(0.05/1 - (-0.05)/1)\nPc1 = [0.05*z/1; 0; z; 1]\nTc1B = [1 0 0 0.4; 0 -1 0 0.2; 0 0 -1 1; 0 0 0 1]\nPB = Tc1B*Pc1' }, expect: 'z = 1, P_B = (0.45, 0.2, 0)' }
   ],
   run(v, o) {
@@ -2489,6 +2490,8 @@ add({
     if (!mats.length) return;
     o.title('Product builder <span class="mute small">click a matrix to append it; ⁻¹ / ᵀ / ✕ on each factor</span>');
     o.viz((el, ctx) => matChain(el, ctx, env, mats));
+    const vsrc = crossSources(env, mats);
+    if (vsrc.length) { o.title('Cross-product builder <span class="mute small">pick two vectors (or columns of a matrix: x, y, z axis or origin o), optionally minus another, e.g. z₀ × (o₂ − o₀)</span>'); o.viz((el, ctx) => crossBuilder(el, ctx, vsrc)); }
     const isH = M => M.length === 4 && M[0].length === 4 && Math.abs(M[3][3] - 1) < 1e-9 && Math.abs(M[3][0]) + Math.abs(M[3][1]) + Math.abs(M[3][2]) < 1e-9;
     const Hs = mats.filter(k => isH(env[k])), Ps = mats.filter(k => { const M = env[k]; return (M.length === 3 || M.length === 4) && M[0].length === 1; });
     if (Hs.length || Ps.length) {
@@ -2502,6 +2505,35 @@ add({
   }
 });
 
+/* vectors available to the cross-product builder: 3/4-vectors and columns of 3×3 / 4×4 matrices */
+function crossSources(env, names) {
+  const out = [];
+  names.forEach(n => { const M = env[n]; const r = M.length, c = M[0].length;
+    if ((r === 3 || r === 4) && c === 1) out.push({ id: n, label: n, v: M.slice(0, 3).map(x => x[0]) });
+    else if (r === 1 && (c === 3 || c === 4)) out.push({ id: n, label: n, v: M[0].slice(0, 3) });
+    else if ((r === 3 || r === 4) && (c === 3 || c === 4)) ['x', 'y', 'z', 'o'].slice(0, c).forEach((ax, j) => out.push({ id: n + ':' + j, label: n + ' ' + (ax === 'o' ? 'origin o' : ax + '-axis') + ' (col ' + (j + 1) + ')', v: M.slice(0, 3).map(x => x[j]) })); });
+  return out;
+}
+function crossBuilder(el, ctx, src) {
+  const st = VZ.state('cross:' + ctx.key, { a: src[0].id, b: (src[1] || src[0]).id, m: '' });
+  const get = id => (src.find(x => x.id === id) || {}).v;
+  if (!get(st.a)) st.a = src[0].id; if (!get(st.b)) st.b = src[0].id; if (st.m && !get(st.m)) st.m = '';
+  const sel = (k, none) => '<select data-k="' + k + '">' + (none ? '<option value="">(nothing)</option>' : '') + src.map(x => '<option value="' + UI.esc(x.id) + '"' + (st[k] === x.id ? ' selected' : '') + '>' + UI.esc(x.label) + '</option>').join('') + '</select>';
+  const a = get(st.a), b0 = get(st.b), m = st.m ? get(st.m) : null, b = m ? RB.sub(b0, m) : b0, c = RB.cross(a, b);
+  const n = x => f(x, 4).replace(/−/g, '-'), V = v => '\\begin{bmatrix}' + v.map(n).join(' \\\\ ') + '\\end{bmatrix}';
+  const nm = id => (src.find(x => x.id === id) || {}).label.replace(/ \(col \d\)/, '');
+  const tex = (m ? '\\text{' + nm(st.b) + '} - \\text{' + nm(st.m) + '} = ' + V(b0) + ' - ' + V(m) + ' = ' + V(b) + '\\\\[6pt]' : '') +
+    'a \\times b = \\begin{vmatrix} \\hat x & \\hat y & \\hat z \\\\ ' + a.map(n).join(' & ') + ' \\\\ ' + b.map(n).join(' & ') + ' \\end{vmatrix} = \\begin{bmatrix} (' + n(a[1]) + ')(' + n(b[2]) + ') - (' + n(a[2]) + ')(' + n(b[1]) + ') \\\\ (' + n(a[2]) + ')(' + n(b[0]) + ') - (' + n(a[0]) + ')(' + n(b[2]) + ') \\\\ (' + n(a[0]) + ')(' + n(b[1]) + ') - (' + n(a[1]) + ')(' + n(b[0]) + ') \\end{bmatrix} = ' + V(c);
+  const nc = RB.norm(c);
+  el.innerHTML = '<div class="dhbtns">a = ' + sel('a') + ' &nbsp;×&nbsp; ( b = ' + sel('b') + ' &nbsp;−&nbsp; ' + sel('m', true) + ' ) <button data-act="swap" title="b × a">swap</button></div>' +
+    '<div class="texblk">' + UI.tex('\\begin{gathered}' + tex + '\\end{gathered}', true) + '</div>' +
+    '<div class="note">|a × b| = ' + f(nc, 5) + (nc > 1e-12 ? ', unit(a × b) = ' + UI.vecHTML(RB.unit(c)) : '') + ', a · b = ' + f(RB.dot(a, b), 5) + ' &nbsp; <span class="mute">(a × b is perpendicular to both; b × a = −a × b)</span></div>' +
+    '<div class="dhbtns"><button data-act="save">Add “c = [' + c.map(n).join('; ') + ']” to the script</button></div>';
+  el.onchange = e => { const t = e.target.closest('select'); if (!t) return; st[t.dataset.k] = t.value; crossBuilder(el, ctx, src); };
+  el.onclick = e => { const btn = e.target.closest('button'); if (!btn) return; e.preventDefault();
+    if (btn.dataset.act === 'swap') { if (!st.m) { const t = st.a; st.a = st.b; st.b = t; } else { const t = st.a; st.a = st.b; st.b = t; st.m = ''; } return crossBuilder(el, ctx, src); }
+    if (btn.dataset.act === 'save') { let k = 1; const txt = ctx.raw('src'); while (new RegExp('^\\s*c' + k + '\\s*=', 'm').test(txt)) k++; ctx.set('src', txt.replace(/\s+$/, '') + '\nc' + k + ' = [' + c.map(n).join('; ') + ']'); } };
+}
 /* interactive product of named matrices */
 function matChain(el, ctx, env, names) {
   const st = VZ.state('chain:' + ctx.key, { list: [] }); st.list = st.list.filter(x => env[x.n]);
@@ -3608,11 +3640,47 @@ add({
       camScene(o, T, [{ p: PB, label: 'P', color: '#3ddc97' }], { base: true, extra: (S, ext) => { const T2 = RB.mul(T, RB.H(RB.eye(3), [B, 0, 0])); VZ.camera(S, T2, ext * 0.25, { label: 'c2', color: '#ff9f43' }); S.line(RB.pof(T2), PB, { color: '#ff9f43', w: 1, dash: true }); } }); }
   }
 });
+/* worked steps for the task frame: vectors, norms, cross products, stacked T, angle about z */
+function taskWorked(o, P0, P1, P2, mode, F) {
+  const n = x => f(x, 4).replace(/−/g, '-'), V = a => '\\begin{bmatrix}' + a.map(n).join(' \\\\ ') + '\\end{bmatrix}', T = s => o.h('<div class="texblk">' + UI.tex(s, true) + '</div>');
+  const p1n = mode === 'axes' || mode === 'ortho' ? 'P_x' : 'P_1', p2n = mode === 'axes' || mode === 'ortho' ? 'P_y' : 'P_2';
+  const dx = RB.sub(P1, P0), d2 = RB.sub(P2, P0);
+  o.title('Worked steps: the columns of T are the task axes and origin in base coordinates');
+  T('T_{task}^B = \\begin{bmatrix} \\hat x & \\hat y & \\hat z & P_0 \\\\ 0 & 0 & 0 & 1 \\end{bmatrix}');
+  o.p('<b>1. x-axis</b>: from P0 towards ' + (p1n === 'P_x' ? 'Px' : 'P1') + ', normalised.');
+  T('\\vec x = ' + p1n + ' - P_0 = ' + V(dx) + ',\\quad |\\vec x| = \\sqrt{' + dx.map(x => '(' + n(x) + ')^2').join(' + ') + '} = ' + n(RB.norm(dx)) + ',\\quad \\hat x = \\frac{\\vec x}{|\\vec x|} = ' + V(F.vx));
+  if (mode === 'axes') {
+    o.p('<b>2. y-axis</b>: from P0 towards Py, normalised.');
+    T('\\vec y = P_y - P_0 = ' + V(d2) + ',\\quad |\\vec y| = ' + n(RB.norm(d2)) + ',\\quad \\hat y = ' + V(F.vy));
+    o.p('<b>3. z-axis</b> = x̂ × ŷ (right-handed).'); T('\\hat z = \\hat x \\times \\hat y = ' + V(F.vz));
+    o.note('This mode stacks ŷ exactly as measured (as the 2017/2019 course solutions do). If x̂·ŷ ≠ 0, choose the re-orthogonalised mode.');
+  } else {
+    const yp = RB.unit(d2), cr = RB.cross(F.vx, mode === 'ortho' ? yp : d2);
+    if (mode === 'ortho') {
+      o.p('<b>2. Provisional y-axis</b>: from P0 towards Py, normalised.');
+      T("\\vec y = P_y - P_0 = " + V(d2) + ",\\quad |\\vec y| = " + n(RB.norm(d2)) + ",\\quad \\hat y' = " + V(yp));
+      o.p('<b>3. z-axis</b>: a cross product, which makes the frame right-handed.');
+      T("\\hat z = \\frac{\\hat x \\times \\hat y'}{|\\hat x \\times \\hat y'|} = \\frac{" + V(cr) + '}{' + n(RB.norm(cr)) + '} = ' + V(F.vz));
+      o.p('<b>4. Recompute y</b> so it is exactly perpendicular (measured points are never exactly at 90°, so ŷ′ is not used directly).');
+    } else {
+      o.p('<b>2. z-axis</b> from the cross product of the two in-plane directions (P2 is just some point in the plane, not on the y-axis).');
+      T('\\hat z = \\frac{\\overrightarrow{P_0P_1} \\times \\overrightarrow{P_0P_2}}{|\\overrightarrow{P_0P_1} \\times \\overrightarrow{P_0P_2}|},\\quad \\overrightarrow{P_0P_2} = ' + V(d2) + ',\\quad \\overrightarrow{P_0P_1} \\times \\overrightarrow{P_0P_2} = ' + V(RB.cross(dx, d2)) + '\\ \\Rightarrow\\ \\hat z = ' + V(F.vz));
+      o.p('<b>3. y-axis</b>: can only come from ẑ × x̂, never from P2 − P0 directly.');
+    }
+    T('\\hat y = \\hat z \\times \\hat x = ' + V(F.vy));
+  }
+  o.p('<b>' + (mode === 'ortho' ? 5 : 4) + '. Stack</b> the result:');
+  T('T_{task}^B = \\begin{bmatrix}' + [0, 1, 2].map(i => [F.vx[i], F.vy[i], F.vz[i], P0[i]].map(n).join(' & ')).join(' \\\\ ') + ' \\\\ 0 & 0 & 0 & 1\\end{bmatrix}');
+  if (Math.abs(F.vz[2] - 1) < 1e-3) { const th = Math.atan2(F.vx[1], F.vx[0]) / RB.D2R; T('\\text{Check: a pure rotation about } z \\text{ by } \\theta = \\operatorname{atan2}(' + n(F.vx[1]) + ',\\ ' + n(F.vx[0]) + ') \\approx ' + f(th, 2) + '^\\circ'); }
+  const ml = mode === 'axes' ? 'x = (Px - P0) / norm(Px - P0);\ny = (Py - P0) / norm(Py - P0);\nz = cross(x, y);' : mode === 'ortho' ? 'x = (Px - P0) / norm(Px - P0);\nz = cross(x, Py - P0);\nz = z / norm(z);\ny = cross(z, x);' : 'x = (P1 - P0) / norm(P1 - P0);\nz = cross(P1 - P0, P2 - P0);\nz = z / norm(z);\ny = cross(z, x);';
+  const nm = mode === 'plane' ? ['P1', 'P2'] : ['Px', 'Py'];
+  o.details('MATLAB', '<pre class="code">P0 = [' + P0.map(n).join('; ') + '];\n' + nm[0] + ' = [' + P1.map(n).join('; ') + '];\n' + nm[1] + ' = [' + P2.map(n).join('; ') + '];\n\n' + ml + '\n\nT = [x y z P0; 0 0 0 1]</pre>');
+}
 add({
   id: 'task', topic: 'vis', title: 'Task frame from three taught points (and camera ↔ task ↔ base chain)',
   desc: 'Mode “axes”: P0 origin, Px on the x-axis, Py on the y-axis: x = unit(Px − P0), y = unit(Py − P0), z = x × y (course solutions do not re-orthogonalise). Mode “plane”: P2 is just somewhere in the xy-plane: z = unit(x × (P2 − P0)), y = z × x.',
   inputs: [
-    { id: 'mode', label: 'Third point', type: 'select', opts: [['axes', 'Py lies on the y-axis'], ['plane', 'P2 lies in the xy-plane (Gram–Schmidt)']], def: 'axes' },
+    { id: 'mode', label: 'Third point', type: 'select', opts: [['axes', 'Py lies on the y-axis'], ['ortho', 'Py lies on the y-axis, re-orthogonalised (z = x̂ × ŷ′, then y = z × x)'], ['plane', 'P2 lies in the xy-plane (Gram–Schmidt)']], def: 'axes' },
     { id: 'P0', label: 'P0 (base)', type: 'text', def: '0.3 0.2 0.1' }, { id: 'P1', label: 'Px / P1 (base)', type: 'text', def: '0.6536 0.5536 0.1' }, { id: 'P2', label: 'Py / P2 (base)', type: 'text', def: '0.0879 0.4121 0.1' },
     { id: 'img', label: 'Optional: pixels of P0, Px, Py (3 lines r c) to get T_task^cam', type: 'area', rows: 3, def: '270 140\n270 390\n420 140' },
     { id: 'cam', label: 'Camera f_x f_y o_r o_c and depth z (OpenCV convention)', type: 'text', def: '500 500 320 240 1' },
@@ -3622,17 +3690,19 @@ add({
     { id: 'e17p4', name: 'Exam 2017 P4.1–4.4', vals: { mode: 'axes', P0: '0.3 0.2 0.1', P1: '0.6536 0.5536 0.1', P2: '0.0879 0.4121 0.1', img: '270 140\n270 390\n420 140', cam: '500 500 320 240 1', obj: '340 360' }, expect: 'T_task^B: x = (0.7071, 0.7071, 0), origin (0.3, 0.2, 0.1); T_task^C = [0 1 0 −0.1; 1 0 0 −0.2; 0 0 −1 1]; object = (0.5122, 0.6101, 0.1)' },
     { id: 'e19p41', name: 'Exam 2019 P4.1', vals: { mode: 'axes', P0: '0.25 0.25 0.1', P1: '0.4526 0.3357 0.1', P2: '0.0942 0.6184 0.1', img: '', cam: '', obj: '' }, expect: '[0.9210 −0.3895 0 0.25; 0.3896 0.9210 0 0.25; 0 0 1 0.1]' },
     { id: 'e20p41', name: 'Exam 2020 P4.1', vals: { mode: 'axes', P0: '0.25 0.25 0.15', P1: '0.4526 0.3357 0.15', P2: '0.0942 0.6184 0.15', img: '', cam: '', obj: '' }, expect: 'same rotation as 2019, origin (0.25, 0.25, 0.15)' },
+    { id: 'p4t1', name: 'Problem 4 Task1: P0, Px, Py (re-orthogonalised, MATLAB method)', vals: { mode: 'ortho', P0: '0.25 0.25 0.15', P1: '0.4526 0.3357 0.15', P2: '0.0942 0.6184 0.15', img: '', cam: '', obj: '' }, expect: '[0.9210 −0.3896 0 0.25; 0.3896 0.9210 0 0.25; 0 0 1 0.15], rotation ≈ 23° about z' },
+    { id: 'p4t2', name: 'Problem 4 Task2: P0, P1 on x, P2 in the plane (z = P0P1 × P0P2)', vals: { mode: 'plane', P0: '0.4 0.2 0.15', P1: '0.6388 0.224 0.15', P2: '0.5321 0.2903 0.15', img: '', cam: '', obj: '' }, expect: '[0.995 −0.100 0 0.40; 0.100 0.995 0 0.20; 0 0 1 0.15], rotation ≈ 5.7° about z' },
     { id: 'e20p42', name: 'Exam 2020 P4.2 (P2 in the plane)', vals: { mode: 'plane', P0: '0.4 0.2 0.15', P1: '0.6388 0.224 0.15', P2: '0.5321 0.2903 0.15', img: '', cam: '', obj: '' }, expect: 'x = (0.995, 0.1, 0), y = (−0.1, 0.995, 0), origin (0.4, 0.2, 0.15)' }
   ],
   run(v, o) {
     const P0 = RB.vec(v.raw('P0')), P1 = RB.vec(v.raw('P1')), P2 = RB.vec(v.raw('P2'));
     const F = RB.frame3(P0, P1, P2, v.raw('mode'));
-    o.steps(['x = (P1 − P0)/|P1 − P0| = ' + UI.vecHTML(F.vx), 'y = ' + UI.vecHTML(F.vy), 'z = ' + UI.vecHTML(F.vz)]);
+    taskWorked(o, P0, P1, P2, v.raw('mode'), F);
     o.mat(F.H, 'T<sub>task</sub><sup>B</sup>', null, { cl: H4 });
     const vis = { cam: null, obj: null };
     o.viz((el, ctx) => VZ.scene(el, ctx.key, S => {
       S.frame(RB.eye(4), 'B', { rel: 0.22 }); S.ground();
-      [[P0, 'P0'], [P1, v.raw('mode') === 'axes' ? 'Px' : 'P1'], [P2, v.raw('mode') === 'axes' ? 'Py' : 'P2']].forEach(([q, l], i) => S.pt(q, { color: VZ.PAL[i + 1], label: l }));
+      [[P0, 'P0'], [P1, v.raw('mode') !== 'plane' ? 'Px' : 'P1'], [P2, v.raw('mode') !== 'plane' ? 'Py' : 'P2']].forEach(([q, l], i) => S.pt(q, { color: VZ.PAL[i + 1], label: l }));
       S.line(P0, P1, { color: COL.x, w: 1, dash: true }); S.line(P0, P2, { color: COL.y, w: 1, dash: true });
       S.frame(F.H, 'task', { size: Math.max(RB.norm(RB.sub(P1, P0)), 0.05) * 0.8, name: 'task frame' });
       if (vis.cam) { VZ.camera(S, vis.cam, 0.15, { label: 'C' }); }
@@ -3795,7 +3865,7 @@ const TOPICS = [
   { id: 'rot', n: 1, title: 'Rotations & homogeneous transforms', short: 'Rotations', lect: 'Lecture 2 · Week 2 exercises', kw: 'rotation matrix homogeneous transformation fixed current axis pre post multiply euler rpy roll pitch yaw axis angle frame observation inverse' },
   { id: 'dh', n: 2, title: 'Denavit–Hartenberg & forward kinematics', short: 'DH & FK', lect: 'Lecture 3 · Week 3 exercises', kw: 'denavit hartenberg dh parameters theta d a alpha link joint forward kinematics stanford puma table' },
   { id: 'ik', n: 3, title: 'Inverse kinematics', short: 'Inverse kinematics', lect: 'Lecture 3 · Week 3 exercises', kw: 'inverse kinematics law of cosines elbow up down atan2 wrist decoupling spherical wrist' },
-  { id: 'vel', n: 4, title: 'Velocity kinematics & the Jacobian', short: 'Jacobian', lect: 'Lecture 4 · Week 4 exercises', kw: 'jacobian velocity angular linear skew singularity pseudoinverse statics torque force' },
+  { id: 'vel', n: 4, title: 'Velocity kinematics & the Jacobian', short: 'Jacobian', lect: 'Lecture 4 · Week 4 exercises', kw: 'jacobian velocity angular linear skew singularity pseudoinverse statics torque force euler rates rotation sequence omega theta dot angular velocity of a frame' },
   { id: 'traj', n: 5, title: 'Trajectory planning', short: 'Trajectories', lect: 'Lecture 6 (part 1)', kw: 'trajectory cubic quintic polynomial jerk acceleration velocity profile constant jerk path interpolation' },
   { id: 'dyn', n: 6, title: 'Manipulator dynamics (Euler–Lagrange)', short: 'Dynamics', lect: 'Lecture 6 (part 2) · Week 6 exercises', kw: 'dynamics euler lagrange kinetic potential energy inertia matrix christoffel coriolis gravity torque' },
   { id: 'ctrl', n: 7, title: 'Control: transfer functions, PID, DC motor joints', short: 'Control', lect: 'Control lecture · Control exercises (week 7)', kw: 'control transfer function laplace pid proportional integral derivative steady state error final value theorem dc motor gear independent joint poles damping' },
@@ -3830,6 +3900,7 @@ NOTES.rot = `
 <li>Roll-pitch-yaw: R = R<sub>z,φ</sub>R<sub>y,θ</sub>R<sub>x,ψ</sub> (= fixed-axis x→y→z); θ = atan2(−r₃₁, ±√(r₁₁² + r₂₁²)); singular at θ = ±90°.</li>
 <li>Axis-angle: R<sub>k,θ</sub> = I + sin θ S(k) + (1 − cos θ) S(k)².</li>
 </ul>
+<div class="callout">Angular velocity of a rotation sequence (ω as a function of θ̇₁, θ̇₂, θ̇₃): <a href="#c/angvel">rotation-sequence ω calculator</a>.</div>
 </div>
 </div>`;
 NOTES.dh = `
@@ -3892,7 +3963,8 @@ NOTES.vel = `
 <p>S(ω) = [0 −ω<sub>z</sub> ω<sub>y</sub>; ω<sub>z</sub> 0 −ω<sub>x</sub>; −ω<sub>y</sub> ω<sub>x</sub> 0], S(ω)r = ω × r, Ṙ = S(ω)R, S + Sᵀ = 0, R S(a) Rᵀ = S(Ra).</p>
 <h3>Angular velocities add (in a common frame)</h3>
 <p>ω<sub>0,n</sub><sup>0</sup> = ω<sub>0,1</sub><sup>0</sup> + R₁⁰ω<sub>1,2</sub><sup>1</sup> + … + R<sub>n−1</sub><sup>0</sup>ω<sub>n−1,n</sub><sup>n−1</sup>.</p>
-<p>For an Euler sequence: each rate θ̇<sub>i</sub> contributes θ̇<sub>i</sub> × (its rotation axis expressed in frame 0 at that moment).</p>
+<p>For a rotation sequence (Euler angles, RPY, exam “find ω as a function of θ̇₁, θ̇₂, θ̇₃”): write R = A·R<sub>a,θ</sub>·B; then θ̇ contributes θ̇·(column a of A), A = every factor to its left. Current-axis rotation → the matching column of the rotation built so far (x, y or z, not always z); world-axis rotation → the fixed axis.</p>
+<div class="callout"><a href="#c/angvel">Angular velocity from a rotation sequence</a>: R step by step, each term θ̇<sub>i</sub>u<sub>i</sub>, ω in letters or numbers.</div>
 <h3>Geometric Jacobian</h3>
 <p>ξ = [v; ω] = J(q) q̇, J = [J₁ … J<sub>n</sub>]</p>
 <ul><li>Revolute i: J<sub>i</sub> = [z<sub>i−1</sub> × (o<sub>n</sub> − o<sub>i−1</sub>); z<sub>i−1</sub>]</li><li>Prismatic i: J<sub>i</sub> = [z<sub>i−1</sub>; 0]</li></ul>
@@ -4100,7 +4172,7 @@ const FINDER = [
   { src: 'Exam 2019 (held May 2020)', items: [
     ['P1', 'DH parameters from a partial matrix', 'dhA', 'e19p1', 'ok'],
     ['P2 Q1', 'R₂⁰ = R₁⁰R₂¹ with fixed/current rotations', 'compose', 'e19p2', 'part'],
-    ['P2 Q2', 'Angular velocity ω₀,₂ (symbolic: θ̇₁ about x₁, θ̇₂ about the current y, θ̇₃ about the current z, all mapped by R₁⁰)', null, null, 'concept'],
+    ['P2 Q1–Q2', 'R₂⁰ and the angular velocity ω₀,₂⁰ as a function of θ̇₁, θ̇₂, θ̇₃', 'angvel', 'e19p2', 'ok'],
     ['P3', 'Piecewise acceleration: v_max, s(3), T, max jerk', 'profile', 'e19p3', 'ok'],
     ['P4.1', 'Task frame from three points', 'task', 'e19p41', 'ok'],
     ['P4.2–4.3', 'Object in camera frame and pixels', 'proj', 'e19p4', 'ok'],
@@ -4361,6 +4433,25 @@ P.push({ id: 'task19', src: 'Exam 2019 P4.1 · Exam 2020 P4.1–4.2', title: 'Ta
     '2020 P4.2: x = unit(P1 − P0) = (0.995, 0.1, 0); z = unit(x × (P2 − P0)) = (0, 0, 1); y = z × x = (−0.1, 0.995, 0); origin (0.4, 0.2, 0.15).'],
   ans: 'See the matrices above.',
   calc: [['task', 'e19p41', '2019 P4.1'], ['task', 'e20p41', '2020 P4.1'], ['task', 'e20p42', '2020 P4.2']] });
+
+P.push({ id: 'taskp4', src: 'Problem 4 (UR-5 on a table) · Task1 and Task2', title: 'Task frames from measured points, step by step (normalise, cross product, re-orthogonalise)', kw: 'task frame ur-5 ur5 table p0 px py p1 p2 normalise cross product re-orthogonalise task1 task2 matlab 23 5.7',
+  q: 'A UR-5 robot is mounted on a table. Task1 is defined by P0 (origin), Px (on the x-axis) and Py (on the y-axis), right-handed with z up from the table: P0 = [0.25, 0.25, 0.15], Px = [0.4526, 0.3357, 0.15], Py = [0.0942, 0.6184, 0.15] m. Find T<sub>Task1</sub><sup>B</sup>. Task2 is defined by P0 (origin), P1 on the x-axis and P2 somewhere in the x-y plane, with z = P0P1 × P0P2: P0 = [0.4, 0.2, 0.15], P1 = [0.6388, 0.224, 0.15], P2 = [0.5321, 0.2903, 0.15] m.',
+  given: 'Coordinates read from the robot controller (base frame).',
+  steps: [
+    String.raw`The columns of T are the task frame's axes and origin, written in base coordinates: build each axis from the points, normalise it to length 1, and stack: \[T_{Task}^B = \begin{bmatrix} \hat{x} & \hat{y} & \hat{z} & P_0 \\ 0 & 0 & 0 & 1 \end{bmatrix}\]`,
+    String.raw`<b>Task1, x-axis</b> (from P0 towards Px, normalised): \[\vec{x} = P_x - P_0 = \begin{bmatrix} 0.2026 \\ 0.0857 \\ 0 \end{bmatrix}\] \[|\vec{x}| = \sqrt{0.2026^2 + 0.0857^2} = 0.2200\] \[\hat{x} = \frac{\vec{x}}{|\vec{x}|} = \begin{bmatrix} 0.9210 \\ 0.3896 \\ 0 \end{bmatrix}\]`,
+    String.raw`<b>Provisional y-axis</b> (from P0 towards Py, normalised): \[\vec{y} = P_y - P_0 = \begin{bmatrix} -0.1558 \\ 0.3684 \\ 0 \end{bmatrix}\] \[|\vec{y}| = 0.4000\] \[\hat{y}' = \begin{bmatrix} -0.3895 \\ 0.9210 \\ 0 \end{bmatrix}\]`,
+    String.raw`<b>z-axis</b>: a cross product, which makes the frame right-handed: \[\hat{z} = \frac{\hat{x} \times \hat{y}'}{|\hat{x} \times \hat{y}'|} = \begin{bmatrix} 0 \\ 0 \\ 1 \end{bmatrix}\] It points up from the table, as the question says ✓.`,
+    String.raw`<b>Recompute y</b> so it is exactly perpendicular (measured points are never perfectly at 90°, so do not use \(\hat{y}'\) directly): \[\hat{y} = \hat{z} \times \hat{x} = \begin{bmatrix} -0.3896 \\ 0.9210 \\ 0 \end{bmatrix}\]`,
+    String.raw`<b>Stack</b>: \[T_{Task1}^B = \begin{bmatrix} 0.9210 & -0.3896 & 0 & 0.25 \\ 0.3896 & 0.9210 & 0 & 0.25 \\ 0 & 0 & 1 & 0.15 \\ 0 & 0 & 0 & 1 \end{bmatrix}\] Check: a pure rotation about z by \[\theta = \operatorname{atan2}(0.3896,\ 0.9210) \approx 23^\circ\] since \(\cos 23^\circ \approx 0.921\) and \(\sin 23^\circ \approx 0.391\).`,
+    String.raw`<b>Task2, x-axis</b>: \[\vec{x} = P_1 - P_0 = \begin{bmatrix} 0.2388 \\ 0.0240 \\ 0 \end{bmatrix}\] \[|\vec{x}| = 0.2400\] \[\hat{x} = \begin{bmatrix} 0.995 \\ 0.100 \\ 0 \end{bmatrix}\]`,
+    String.raw`<b>z-axis</b> from the cross product given in the question: \[\hat{z} = \frac{\overrightarrow{P_0P_1} \times \overrightarrow{P_0P_2}}{\left|\overrightarrow{P_0P_1} \times \overrightarrow{P_0P_2}\right|} = \begin{bmatrix} 0 \\ 0 \\ 1 \end{bmatrix}\]`,
+    String.raw`<b>y-axis</b>: \[\hat{y} = \hat{z} \times \hat{x} = \begin{bmatrix} -0.100 \\ 0.995 \\ 0 \end{bmatrix}\] P2 is just some point in the plane, not on the y-axis, so y can only come from \(\hat{z} \times \hat{x}\), never from \(P_2 - P_0\) directly.`,
+    String.raw`<b>Result</b>: \[T_{Task2}^B = \begin{bmatrix} 0.995 & -0.100 & 0 & 0.40 \\ 0.100 & 0.995 & 0 & 0.20 \\ 0 & 0 & 1 & 0.15 \\ 0 & 0 & 0 & 1 \end{bmatrix}\] a rotation of about 5.7° about z.`,
+    '<b>MATLAB</b> (Task1): <pre>P0 = [0.25; 0.25; 0.15];\nPx = [0.4526; 0.3357; 0.15];\nPy = [0.0942; 0.6184; 0.15];\n\nx = (Px - P0) / norm(Px - P0);\nz = cross(x, Py - P0);\nz = z / norm(z);\ny = cross(z, x);\n\nT = [x y z P0; 0 0 0 1]</pre>'],
+  ans: 'T<sub>Task1</sub><sup>B</sup> = [0.9210 −0.3896 0 0.25; 0.3896 0.9210 0 0.25; 0 0 1 0.15] (≈ 23° about z); T<sub>Task2</sub><sup>B</sup> = [0.995 −0.100 0 0.40; 0.100 0.995 0 0.20; 0 0 1 0.15] (≈ 5.7° about z).',
+  trap: 'Py on the y-axis vs P2 only in the plane: in the second case ŷ must come from ẑ × x̂. Even with Py on the axis, re-orthogonalise (ŷ = ẑ × x̂) so the rotation part is exactly orthonormal.',
+  calc: [['task', 'p4t1', 'Task1 (worked steps)'], ['task', 'p4t2', 'Task2 (worked steps)']] });
 
 P.push({ id: 'concepts', src: 'Sensors lecture · theory questions', title: 'Short theory questions (sensors and vision lecture)', kw: 'theory concept question intrinsic extrinsic backward projection why stereo sensor fusion pbvs ibvs erosion dilation corner blob',
   q: 'Typical short questions that come straight from the lecture slides.',
@@ -6697,6 +6788,7 @@ CALCS.push({
   ],
   presets: [
     { id: 'rr', name: 'Planar RR arm: T, position, Jacobian, singularity', vals: { src: 'T = dh(q1, 0, a1, 0) * dh(q2, 0, a2, 0)\np = [T(1,4); T(2,4)]\nJ = jacobian(p, [q1, q2])\ndet(J)', vals: '' }, expect: 'det J = a₁a₂s₂ (singular at θ₂ = 0°, 180°)' },
+    { id: 'cross', name: 'Cross product with letters: z₁ × (o₂ − o₁)', vals: { src: 'z1 = [0; 0; 1]\no1 = [a1*cos(q1); a1*sin(q1); 0]\no2 = [a1*cos(q1) + a2*cos(q1+q2); a1*sin(q1) + a2*sin(q1+q2); 0]\ncross(z1, o2 - o1)', vals: '' }, expect: '(−a₂s₁₂, a₂c₁₂, 0)' },
     { id: 'rot', name: 'Rotation composition in letters (Week 2 P2)', vals: { src: 'R = Ry(theta) * Rx(phi) * Rz(psi)\nR\' * R', vals: '' } },
     { id: 'invH', name: 'Inverse of a homogeneous transform', vals: { src: 'H = [Rz(q) [a; b; c]; 0 0 0 1]\ninv(H)', vals: '' }, expect: 'H⁻¹ = [Rᵀ −Rᵀp; 0 1]' },
     { id: 'stan', name: 'Stanford arm (first 3 joints): o₃ and J_v', vals: { src: 'T = dh(q1,0,0,-90) * dh(q2,d2,0,90) * dh(0,d3,0,0)\no = [T(1,4); T(2,4); T(3,4)]\nJv = jacobian(o, [q1, q2, d3])\ndet(Jv)', vals: '' } },
@@ -6719,6 +6811,323 @@ CALCS.push({
       if (vals) { const miss = missing(val, vals); if (!miss.length) { const nv = tryNum(val, vals); if (!nv.err) o.h(SY.isM(nv) ? UI.matHTML(nv, (name || 'line ' + (k + 1)) + ' at your values', 4) : '<div class="note">' + (name || 'line ' + (k + 1)) + ' = ' + f(nv, 6) + ' at your values</div>'); } }
     });
     legend(o);
+  }
+});
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+;
+/* Angular velocity of a rotation sequence (angvel).
+   R = (factors in multiplication order). Writing R = A · R_{a,θ} · B, Ṙ Rᵀ = θ̇ S(A e_a),
+   so every rate θ̇ turns about A·e_a: its own axis mapped by every factor standing to its LEFT
+   (the start matrix, the earlier current-axis rotations and the later world-axis rotations).
+   Depends on SY (sym.js), RB, UI, VZ, CALCS. */
+(function (G) {
+'use strict';
+const RB = G.RB, UI = G.UI, SY = G.SY, VZ = G.VZ, CALCS = G.CALCS, f = RB.f;
+const R = SY.R, M = SY.M;
+const T = x => SY.tex(x);
+const tx = s => UI.tex(s);
+const bmat = ents => '\\begin{bmatrix}' + ents.map(r => r.join(' & ')).join(' \\\\ ') + '\\end{bmatrix}';
+const vecT = v => bmat(v.map(x => [T(x)]));
+const Z = () => R.const(0);
+const AX = { x: 0, y: 1, z: 2 };
+const AXC = { x: '#ff6b6b', y: '#3ddc97', z: '#4fb0ff' };
+const TERMC = ['#ffd166', '#c792ea', '#ff9f43', '#5fd68f', '#ff8a80', '#3ea6ff'];
+const isZero = r => R.isConst(r) === 0;
+const isNum = s => { try { RB.num(String(s)); return true; } catch (e) { return false; } };
+function showMat(o, label, A) {
+  const ents = A.map(r => r.map(x => T(x)));
+  const long = ents.some(r => r.some(e => e.length > 95));
+  if (!long) return o.tex(label + ' = ' + bmat(ents));
+  const nm = (i, j) => 'r_{' + (i + 1) + (j + 1) + '}';
+  o.tex(label + ' = ' + bmat(ents.map((r, i) => r.map((e, j) => e.length > 14 ? nm(i, j) : e))));
+  const lines = []; ents.forEach((r, i) => r.forEach((e, j) => { if (e.length > 14) lines.push(nm(i, j) + ' &= ' + e); }));
+  o.tex('\\begin{aligned}' + lines.join(' \\\\ ') + '\\end{aligned}', 'small');
+}
+const rateTex = name => { const m = /^(.*?[A-Za-z])(\d+)$/.exec(name); return m ? '\\dot{' + SY.symTex(m[1]) + '}_{' + m[2] + '}' : '\\dot{' + SY.symTex(name) + '}'; };
+const rateHTML = name => { const m = /^(.*?[A-Za-z])(\d+)$/.exec(name); const g = { theta: 'θ', phi: 'φ', psi: 'ψ', alpha: 'α', beta: 'β', gamma: 'γ' }; const b = m ? m[1] : name; return (g[b] || b) + '̇' + (m ? '<sub>' + m[2] + '</sub>' : ''); };
+/* coefficient times rate, parenthesised when the coefficient is a sum */
+function termTex(c, rt) {
+  if (/^-?[\d.]+$/.test(rt)) return T(R.simplify(R.mul(c, R.const(+rt))));
+  const k = R.isConst(c); if (k === 1) return rt; if (k === -1) return '-' + rt;
+  const s = T(c); const sum = /[+-]/.test(s.slice(1).replace(/\{[^}]*\}/g, ''));
+  return (sum ? '\\left(' + s + '\\right)' : s) + '\\,' + rt;
+}
+const grp = parts => parts.length === 1 ? termTex(parts[0].c, parts[0].rt) : '\\left(' + parts.map(p => termTex(p.c, p.rt)).join(' + ') + '\\right)';
+function sumTex(parts) { // parts: [{c, rt}]
+  const nz = parts.filter(p => !isZero(p.c)); if (!nz.length) return '0';
+  return nz.map((p, i) => { const t = termTex(p.c, p.rt); return i && t[0] !== '-' ? '+ ' + t : t; }).join(' ');
+}
+function rateValue(name, env) {
+  if (!env) return null;
+  const m = /^(.*?[A-Za-z])(\d+)$/.exec(name);
+  const cands = [name + 'dot', 'd' + name, name + '_dot']; if (m) cands.push(m[1] + 'dot' + m[2], m[1] + 'd' + m[2]);
+  for (const c of cands) if (c in env) return R.eval(env[c], env);
+  return null;
+}
+/* "Rot(z,theta1) Rot(x,theta2)", "Rz(theta1)*Rx(theta2)", "R_{z,theta1}" → current-axis ops in product order */
+function parseProduct(src) {
+  const out = []; const re = /R(?:ot)?\s*(?:_?\{?\s*\(?\s*([xyz])\s*,\s*([^)}]+?)\s*[)}]|([xyz])\s*\(\s*((?:[^()]|\([^()]*\))+?)\s*\))/gi; let m;
+  while ((m = re.exec(src))) out.push({ axis: (m[1] || m[3]).toLowerCase(), ang: (m[2] || m[4]).trim(), ref: 'current', rate: '' });
+  if (!out.length) throw new Error('could not read the product; write it like Rot(z,theta1) Rot(x,theta2) Rot(z,theta3)');
+  return out;
+}
+function parseRows(src) {
+  return src.split('\n').map(l => l.replace(/%.*$|#.*$/, '').trim()).filter(Boolean).map((l, i) => {
+    const p = l.split('|').map(x => x.trim()); while (p.length < 4) p.push('');
+    const axis = p[0].toLowerCase().replace(/^r(ot)?\s*/, ''); if (!/^[xyz]$/.test(axis)) throw new Error('rotation ' + (i + 1) + ': axis must be x, y or z');
+    if (!p[1]) throw new Error('rotation ' + (i + 1) + ': give the angle (a letter such as theta1, or a number in degrees)');
+    const r = (p[2] || 'current').toLowerCase(); let ref;
+    if (/^(w|world|f|fixed|g|global|base|pre)/.test(r)) ref = 'world'; else if (/^(c|current|l|local|m|moving|body|new|post|)$/.test(r) || /^(c|cur|l|m|b|n|p)/.test(r)) ref = 'current'; else throw new Error('rotation ' + (i + 1) + ': write "current" or "world"');
+    return { axis, ang: p[1], ref, rate: p[3] };
+  });
+}
+
+CALCS.push({
+  id: 'angvel', topic: 'vel', title: 'Angular velocity from a rotation sequence: R step by step and ω = Σ θ̇ᵢ · (its axis in frame 0)',
+  desc: 'One row per elementary rotation, in the order they are performed: axis (x/y/z), angle (letters such as <code>theta1</code>, <code>phi</code>, <code>q2+90</code>, or a number in degrees), <i>current</i> or <i>world</i> (fixed) axis, and optionally the rate (leave empty: the rate is the time derivative of the angle, θ̇₁ for θ₁). Or write the product directly, e.g. <code>Rot(z,theta1) Rot(x,theta2) Rot(z,theta3)</code>. ' +
+    'The result is R and the angular velocity ω<sup>0</sup> (in frame 0) with every term θ̇<sub>i</sub>·u<sub>i</sub> shown. Rule: write R as the product A·R<sub>a,θ</sub>·B; then Ṙ Rᵀ = θ̇ S(A e<sub>a</sub>), so θ̇ turns about <b>its own axis mapped by every factor to its left</b>. For current-axis rotations that is the column a of the rotation built so far (not always the z column); for a world-axis rotation it is the fixed axis (mapped by the start matrix and by later world rotations only).',
+  inputs: [
+    { id: 'rows', label: 'Rotations in the order performed (axis | angle | current or world | rate, optional)', type: 'area', ed: 'rows', sep: '|', cols: [{ h: 'axis', w: 50, tip: 'x, y or z' }, { h: 'angle', w: 130, tip: 'letters (theta1, phi, q2+90) or a number in degrees' }, { h: 'current / world', w: 110, tip: 'current (local, moving) axis → multiply on the right; world (fixed, global) axis → on the left' }, { h: 'rate (optional)', w: 110, tip: 'empty = time derivative of the angle; give a number or letter if the angle is a number' }], newRow: ['z', '', 'current', ''], addLabel: 'rotation', rows: 4, def: 'z | theta1 | current |\nx | theta2 | current |\nz | theta3 | current |' },
+    { id: 'prod', label: 'Or write the product directly (overrides the rows; all current axes, in multiplication order)', type: 'text', def: '' },
+    { id: 'start', label: 'Start rotation S (optional 3×3, e.g. a given R₁⁰; numbers or letters). R = S · (the sequence)', type: 'area', ed: 'mat', quick: [['I3', '3×3 identity']], rows: 2, def: '' },
+    { id: 'vals', label: 'Optional values: angles in degrees and rates (e.g. "theta1 = 30, theta2 = 45, theta3 = 60, thetadot1 = 1, thetadot2 = 2, thetadot3 = 0.5")', type: 'text', def: '' },
+    { id: 'body', label: 'Also give ω in the rotated (last) frame, ωⁿ = Rᵀω⁰', type: 'select', opts: [['no', 'No'], ['yes', 'Yes']], def: 'no' }
+  ],
+  presets: [
+    { id: 'e19p2', name: 'Exam 2019 P2 Q1–Q2: R₁⁰ given, θ₁ about fixed x, θ₂ about current y, θ₃ about current z → R₂⁰ and ω₀,₂⁰', vals: { rows: 'x | theta1 | world |\ny | theta2 | current |\nz | theta3 | current |', prod: '', start: '0 1 0\n0 0 1\n1 0 0', vals: '', body: 'no' }, expect: 'R₂⁰ = R₁⁰R<sub>x,θ1</sub>R<sub>y,θ2</sub>R<sub>z,θ3</sub>; ω = (c₁θ̇₂ − s₁c₂θ̇₃, s₁θ̇₂ + c₁c₂θ̇₃, θ̇₁ + s₂θ̇₃) (matches the Maple solution, ω_x = E[3,2] …)' },
+    { id: 'e19num', name: 'Exam 2019 P2 with numbers: θ = 30°, 45°, 60°, θ̇ = 1, 2, 0.5 rad/s', vals: { rows: 'x | theta1 | world |\ny | theta2 | current |\nz | theta3 | current |', prod: '', start: '0 1 0\n0 0 1\n1 0 0', vals: 'theta1 = 30, theta2 = 45, theta3 = 60, thetadot1 = 1, thetadot2 = 2, thetadot3 = 0.5', body: 'yes' }, expect: 'ω⁰ = (1.555, 1.306, 1.354) rad/s, |ω| = 2.441' },
+    { id: 'zxz', name: 'Rot(z,θ₁) Rot(x,θ₂) Rot(z,θ₃) written as a product (Euler ZXZ)', vals: { rows: '', prod: 'Rot(z,theta1) Rot(x,theta2) Rot(z,theta3)', start: '', vals: '', body: 'no' }, expect: 'ω = θ̇₁ z₀ + θ̇₂ (c₁, s₁, 0) + θ̇₃ (s₁s₂, −c₁s₂, c₂): the middle term turns about the x column of R<sub>z,θ1</sub>, not its z column' },
+    { id: 'zyz', name: 'Euler ZYZ (Lecture 2): R = R_{z,φ} R_{y,θ} R_{z,ψ} → ω = B(φ,θ) [φ̇ θ̇ ψ̇]ᵀ', vals: { rows: 'z | phi | current |\ny | theta | current |\nz | psi | current |', prod: '', start: '', vals: '', body: 'no' }, expect: 'ω = [0 −s_φ c_φ s_θ; 0 c_φ s_φ s_θ; 1 0 c_θ] [φ̇ θ̇ ψ̇]ᵀ' },
+    { id: 'rpy', name: 'Roll-pitch-yaw (Lecture 2): R = R_{z,φ} R_{y,θ} R_{x,ψ}', vals: { rows: 'z | phi | current |\ny | theta | current |\nx | psi | current |', prod: '', start: '', vals: '', body: 'no' }, expect: 'ω = [0 −s_φ c_φ c_θ; 0 c_φ s_φ c_θ; 1 0 −s_θ] [φ̇ θ̇ ψ̇]ᵀ' },
+    { id: 'wk2p2', name: 'Week 2 P2 sequence with rates: φ about world x, ψ about current z, θ about world y', vals: { rows: 'x | phi | world |\nz | psi | current |\ny | theta | world |', prod: '', start: '', vals: '', body: 'no' }, expect: 'R = R<sub>y,θ</sub>R<sub>x,φ</sub>R<sub>z,ψ</sub>; ω = θ̇ y₀ + φ̇ (R<sub>y,θ</sub> x) + ψ̇ (R<sub>y,θ</sub>R<sub>x,φ</sub> z)' }
+  ],
+  run(v, o) {
+    let env = null; try { const s = v.raw('vals').trim(); env = s ? SY.parseVals(s) : null; } catch (e) { o.warn('Values: ' + UI.esc(e.message)); env = null; }
+    const prod = v.raw('prod').trim();
+    const rows = prod ? parseProduct(prod) : parseRows(v.raw('rows'));
+    if (!rows.length) throw new Error('add at least one rotation');
+    const st = v.raw('start').trim();
+    let S = null; if (st) { S = SY.ev('[' + st.replace(/[\[\]]/g, '').replace(/\n/g, ';') + ']'); if (!SY.isM(S)) throw new Error('start matrix: give a 3×3 matrix'); if (S.length === 4) S = S.slice(0, 3).map(r => r.slice(0, 3)); if (S.length !== 3 || S[0].length !== 3) throw new Error('start matrix must be 3×3'); }
+    SY.legendStart();
+    // elementary factors
+    const ops = rows.map((r, i) => {
+      const a = SY.angle(r.ang); const E = M.rot(r.axis, a);
+      const c = R.isConst(a); const sym = 'R_{' + r.axis + ',' + (c != null ? SY.niceTex(+c.toFixed(6)) + '^\\circ' : T(a)) + '}';
+      return Object.assign({}, r, { i, a, E, sym });
+    });
+    // multiplication order: world → left, current → right; the start matrix S is the very first (left-most) factor
+    const fac = []; ops.forEach(op => { if (op.ref === 'world') fac.unshift(op); else fac.push(op); });
+    const full = S ? [{ start: true, E: S, sym: 'S' }].concat(fac) : fac.slice();
+    const pos = new Map(); full.forEach((x, k) => { if (!x.start) pos.set(x.i, k); });
+    const Rt = full.reduce((acc, x) => M.simplify(M.mul(acc, x.E)), M.eye(3));
+    // R built after each step (for the step list)
+    let Rk = M.eye(3); const after = ops.map(op => { Rk = M.simplify(op.ref === 'world' ? M.mul(op.E, Rk) : M.mul(Rk, op.E)); return S ? M.simplify(M.mul(S, Rk)) : Rk; });
+
+    o.title('1. The rotation matrix');
+    o.p('World (fixed) axis → multiply on the <b>left</b>; current axis → on the <b>right</b>' + (S ? '; the start matrix S stays in front.' : '.'));
+    o.tex('R = ' + full.map(x => x.sym).join('\\,'));
+    o.tex(full.map(x => bmat(x.E.map(r => r.map(e => T(e))))).join('\\,'), 'small');
+    showMat(o, 'R', Rt);
+
+    // axis of every rate: A·e_a, A = product of the factors left of it
+    const terms = ops.map(op => {
+      const k = pos.get(op.i); const left = full.slice(0, k);
+      const A = left.reduce((acc, x) => M.simplify(M.mul(acc, x.E)), M.eye(3));
+      const u = A.map(r => R.simplify(r[AX[op.axis]]));
+      return Object.assign(op, { left, A, u });
+    });
+    // rates: empty → d/dt of the angle (linear in its letters); else the given expression
+    const keys = new Map(); // key → {rt (tex), html, vec[3], custom}
+    const addKey = (key, rt, html, coef, u, info) => { if (!keys.has(key)) keys.set(key, { rt, html, vec: [Z(), Z(), Z()], info: [] }); const K = keys.get(key); K.vec = K.vec.map((x, j) => R.simplify(R.add(x, R.mul(coef, u[j])))); K.info.push(info); };
+    const warnConst = [];
+    terms.forEach(t => {
+      t.parts = [];
+      if (t.rate && t.rate.trim()) {
+        const rv = SY.ev(t.rate.trim()); const lin = SY.linOf(rv);
+        const nm = lin && lin.c === 0 && Object.keys(lin.lin).length === 1 && lin.lin[Object.keys(lin.lin)[0]] === 1 ? Object.keys(lin.lin)[0] : null;
+        if (nm) { const rt = SY.symTex(nm); addKey(nm, rt, UI.esc(nm), R.const(1), t.u, t.i); keys.get(nm).val = env && nm in env ? R.eval(env[nm], env) : null; t.parts.push({ c: R.const(1), rt }); }
+        else { const key = '#' + t.i, cv = R.isConst(rv); const rt = cv != null ? SY.niceTex(cv) : '\\left(' + T(rv) + '\\right)';
+          addKey(key, rt, UI.esc(t.rate), R.const(1), t.u, t.i); let val = cv; if (val == null && env) { try { val = R.eval(rv, env); } catch (e) { val = null; } } keys.get(key).val = val; t.parts.push({ c: R.const(1), rt }); }
+        return;
+      }
+      const lin = SY.linOf(t.a);
+      if (!lin) throw new Error('rotation ' + (t.i + 1) + ': the angle must be linear in its letters (e.g. q1 + 90) to take its time derivative; otherwise give the rate');
+      const names = Object.keys(lin.lin).filter(n => Math.abs(lin.lin[n]) > 1e-12);
+      if (!names.length) { warnConst.push(t.i + 1); return; }
+      names.forEach(n => { const c = R.const(lin.lin[n]); addKey(n, rateTex(n), rateHTML(n), c, t.u, t.i); keys.get(n).derived = true; t.parts.push({ c, rt: rateTex(n), key: n }); });
+    });
+    if (warnConst.length) o.note('Rotation ' + warnConst.join(', ') + ' has a constant angle and no rate, so it adds nothing to ω (it still turns the axes of the rotations after it).');
+
+    o.title('2. Each rate turns about its own axis, written in frame 0');
+    o.p('Write R = A · R<sub>a,θ</sub> · B. Then Ṙ Rᵀ = A (Ṙ<sub>a,θ</sub> R<sub>a,θ</sub>ᵀ) Aᵀ = θ̇ A S(e<sub>a</sub>) Aᵀ = S(θ̇ · A e<sub>a</sub>). So the term of θ̇ is θ̇ · u with <b>u = A e<sub>a</sub> = column a of A</b>, where A is everything to the left of that factor.');
+    const rowsKV = terms.map(t => {
+      const Ltex = t.left.length ? t.left.map(x => x.sym).join('\\,') : 'I';
+      const why = t.ref === 'world' ? (t.left.length ? 'world axis: only the start matrix and the world rotations done <i>later</i> stand to its left' : 'world axis with nothing to its left: the fixed ' + t.axis + '₀ axis') : (t.left.length ? 'current axis: everything built before it (and later world rotations) stands to its left' : 'first factor: the ' + t.axis + '₀ axis');
+      const ut = vecT(t.u);
+      const terms_ = t.parts.length ? t.parts.map(p => termTex(p.c, p.rt)).join(' + ') : '0';
+      return ['Rotation ' + (t.i + 1) + ': ' + tx(t.sym) + ' <span class="mute small">(' + t.ref + ')</span>',
+        tx('A = ' + Ltex) + ' → ' + tx('u_{' + (t.i + 1) + '} = \\text{column } ' + t.axis + ' \\text{ of } A = ' + ut) + '<br>' + tx('\\text{term} = ' + (t.parts.length ? grp(t.parts) + '\\,u_{' + (t.i + 1) + '}' : '0')) + '<div class="mute small" style="font-family:inherit">' + why + '</div>'];
+    });
+    o.kv(rowsKV);
+
+    // ω⁰ by components and in matrix form
+    const K = [...keys.entries()].map(([key, x]) => Object.assign({ key }, x));
+    const omega = [0, 1, 2].map(j => sumTex(K.map(k => ({ c: k.vec[j], rt: k.rt }))));
+    o.title('3. Angular velocity ω<sup>0</sup> (frame 0)');
+    o.tex('\\omega^0 = ' + terms.filter(t => t.parts.length).map(t => grp(t.parts) + '\\,u_{' + (t.i + 1) + '}').join(' + '));
+    o.answer(tx('\\omega^0 = ' + bmat(omega.map(x => [x]))));
+    if (K.length) o.tex('\\omega^0 = \\underbrace{' + bmat([0, 1, 2].map(j => K.map(k => T(k.vec[j])))) + '}_{B}\\,' + bmat(K.map(k => [k.rt])), 'small');
+    o.tex('S(\\omega^0) = \\dot R R^T = \\begin{bmatrix} 0 & -\\omega_z & \\omega_y \\\\ \\omega_z & 0 & -\\omega_x \\\\ -\\omega_y & \\omega_x & 0 \\end{bmatrix}\\quad(\\omega_x = (\\dot R R^T)_{32},\\ \\omega_y = (\\dot R R^T)_{13},\\ \\omega_z = (\\dot R R^T)_{21})', 'small');
+
+    // check: (∂R/∂k) Rᵀ = S(vec_k) for every letter rate, numerically at random angles
+    const letterKeys = K.filter(k => k.derived);
+    if (letterKeys.length) {
+      const free = new Set(); Rt.flat().forEach(x => R.free(x).forEach(n => free.add(n))); K.forEach(k => k.vec.forEach(x => R.free(x).forEach(n => free.add(n))));
+      const rnd = {}; [...free].forEach((n, i) => { rnd[n] = R.const(17 + 23 * i + 7 * i * i); });
+      let err = 0, ok = true;
+      try {
+        const RtN = Rt.map(r => r.map(x => R.eval(x, rnd)));
+        letterKeys.forEach(k => {
+          const dR = Rt.map(r => r.map(x => R.eval(R.diff(x, k.key), rnd)));
+          const Sk = RB.mul(dR, RB.T(RtN)); const w = k.vec.map(x => R.eval(x, rnd));
+          err = Math.max(err, Math.abs(Sk[2][1] - w[0]), Math.abs(Sk[0][2] - w[1]), Math.abs(Sk[1][0] - w[2]), Math.abs(Sk[0][0]), Math.abs(Sk[1][1]), Math.abs(Sk[2][2]));
+        });
+      } catch (e) { ok = false; }
+      if (ok) o.note((err < 1e-6 ? '✓ Checked: ' : '⚠ Check failed (max error ' + f(err) + '): ') + 'differentiating R directly, (∂R/∂' + letterKeys.map(k => k.html.replace(/̇/, '')).join(', ∂R/∂') + ')·Rᵀ gives the same columns of B (tested at random angles).');
+    }
+
+    if (v.raw('body') === 'yes') {
+      const RtT = M.T(Rt);
+      const Kb = K.map(k => Object.assign({}, k, { vec: M.flat(M.simplify(M.mul(RtT, M.col(k.vec)))).map(x => R.simplify(x)) }));
+      o.title('ω in the rotated (last) frame');
+      o.tex('\\omega^n = R^T\\omega^0 = ' + bmat([0, 1, 2].map(j => [sumTex(Kb.map(k => ({ c: k.vec[j], rt: k.rt })))])));
+    }
+    const leg = SY.legendTex(); if (leg.length) o.h('<div class="note texleg">Short notation: ' + leg.map(x => tx(x)).join(', &nbsp;') + '</div>');
+
+    // numbers
+    const samp = {}; const free = new Set(); Rt.flat().forEach(x => R.free(x).forEach(n => free.add(n))); terms.forEach(t => R.free(t.a).forEach(n => free.add(n)));
+    let missing = [...free].filter(n => !(env && n in env));
+    const rates = K.map(k => k.derived ? rateValue(k.key, env) : (k.val != null ? k.val : null));
+    if (env) {
+      const missR = K.filter((k, i) => rates[i] == null);
+      if (missing.length || missR.length) o.note('For numbers, also give ' + missing.map(n => tx(SY.symTex(n))).concat(missR.map(k => tx(k.rt) + ' (as ' + (!k.derived ? (k.key.startsWith('#') ? 'the rate column' : '<code>' + k.key + '</code>') : /\d$/.test(k.key) ? '<code>' + k.key.replace(/(\d+)$/, 'dot$1') + '</code>' : '<code>' + k.key + 'dot</code>') + ')')).join(', ') + '.');
+      else {
+        const Rn = Rt.map(r => r.map(x => R.eval(x, env)));
+        const B = [0, 1, 2].map(j => K.map(k => R.eval(k.vec[j], env)));
+        const w = B.map(r => r.reduce((s, x, i) => s + x * rates[i], 0));
+        o.title('At your values');
+        o.eq([[B, 'B', { cl: K.map(k => k.html) }], '·', [rates.map(x => [x]), 'rates', { rl: K.map(k => k.html) }], '=', [w.map(x => [x]), 'ω⁰', { rl: ['ω<sub>x</sub>', 'ω<sub>y</sub>', 'ω<sub>z</sub>'] }]], 4);
+        o.mat(Rn, 'R', 4, { cl: ['x', 'y', 'z'] });
+        o.kv([['|ω|', f(Math.hypot(...w), 4) + ' (same units as the rates)']].concat(v.raw('body') === 'yes' ? [['ωⁿ = Rᵀω⁰', UI.vecHTML(RB.mul(RB.T(Rn), w))]] : []));
+      }
+    } else o.note('Give values (angles in degrees, rates as <code>thetadot1 = 2</code> or <code>phidot = 1</code>) to get numbers. The 3D view uses sample angles.');
+
+    // 3D view at the given or sample angles
+    try {
+      const ev = {}; let kk = 0; const SAMPLE = [30, 40, 50, 35, 25, 45];
+      [...free].forEach(n => { ev[n] = env && n in env ? env[n] : R.const(SAMPLE[kk++ % SAMPLE.length]); });
+      if (env) Object.keys(env).forEach(n => { if (!(n in ev)) ev[n] = env[n]; });
+      const Sn = S ? S.map(r => r.map(x => R.eval(x, ev))) : RB.eye(3);
+      let Hc = RB.eye(3); const S4 = RB.H(Sn); const fr = [{ H: S4, label: S ? 'S' : '0', desc: S ? 'Start frame S (frame 1 in the exam: R₁⁰). Faint frames are earlier steps.' : 'Frame 0.' }];
+      terms.forEach((t, i) => {
+        const ang = R.eval(t.a, ev); const E = RB.rot(t.axis, ang);
+        const prev = fr[fr.length - 1].H; Hc = t.ref === 'world' ? RB.mul(E, Hc) : RB.mul(Hc, E);
+        const Hn = RB.H(RB.mul(Sn, Hc)); const ref = t.ref === 'world' ? Sn : RB.Rof(prev);
+        const dir = ref.map(r => r[AX[t.axis]]);
+        fr.push({ H: Hn, label: String(i + 1), desc: '<b>Step ' + (i + 1) + ':</b> rotate ' + f(ang, 3) + '° about the ' + t.ref + ' ' + t.axis + '-axis' + (t.ref === 'world' && S ? ' (an axis of S)' : '') + '. On the last step the coloured arrows are the ω terms u<sub>i</sub> in frame 0 (length = sample rate).', axis: { p: [0, 0, 0], dir, ax: t.axis, text: t.ref + ' ' + t.axis, ang, angLabel: f(ang, 3) + '°' } });
+      });
+      const us = terms.map(t => t.u.map(x => R.eval(x, ev)));
+      const rs = K.map((k, i) => rates[i] != null ? rates[i] : 1);
+      const wv = [0, 1, 2].map(j => K.reduce((s, k, i) => s + R.eval(k.vec[j], ev) * rs[i], 0));
+      const n = fr.length - 1;
+      o.title('See it: the frames step by step and the ω terms');
+      o.viz((el, ctx) => VZ.stepScene(el, ctx.key, fr, { size: 1, extra: (Sc, k) => {
+        if (k !== n) return;
+        terms.forEach((t, i) => { if (!t.parts.length) return; Sc.arrow([0, 0, 0], us[i].map(x => x * 0.75), { color: TERMC[i % TERMC.length], w: 2.4, label: 'u' + (i + 1) }); });
+        const L = Math.hypot(...wv) || 1; Sc.arrow([0, 0, 0], wv.map(x => x / L * 1.3), { color: '#ffffff', w: 3, label: 'ω' });
+      } }));
+    } catch (e) { /* the view is optional */ }
+  }
+});
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+;
+/* Multi-point (via-point) polynomial trajectories. Depends on RB, UI, VZ, CALCS. */
+(function (G) {
+'use strict';
+const RB = G.RB, UI = G.UI, VZ = G.VZ, CALCS = G.CALCS, f = RB.f;
+/* row of d^k/dt^k [1 t t² … t^order] */
+const dRow = (order, t, k) => { const r = []; for (let p = 0; p <= order; p++) { let c = 1, e = p; for (let i = 0; i < k; i++) { c *= e; e--; } r.push(e < 0 ? 0 : c * Math.pow(t, e)); } return r; };
+const DN = ['q', 'q̇', 'q̈', 'q⃛', 'q⁽⁴⁾'];
+RB.viaTraj = function (order, pts) {
+  const n = pts.length - 1; if (n < 1) throw new Error('need at least 2 points');
+  for (let i = 0; i < n; i++) if (!(pts[i + 1].t > pts[i].t)) throw new Error('times must increase (point ' + (i + 2) + ')');
+  const w = order + 1, N = w * n, s = (order - 1) / 2; const M = [], b = [], lab = [];
+  const put = (seg, row, val, text) => { const r = Array(N).fill(0); row.forEach((x, j) => { r[seg * w + j] = x; }); M.push(r); b.push(val); lab.push(text); };
+  const cont = (i, k) => { const r = Array(N).fill(0); dRow(order, pts[i].t, k).forEach((x, j) => { r[(i - 1) * w + j] = x; r[i * w + j] = -x; }); M.push(r); b.push(0); lab.push(DN[k] + ' continuous at P' + (i + 1)); };
+  const notes = [];
+  for (let i = 0; i < n; i++) { put(i, dRow(order, pts[i].t, 0), pts[i].q, 'segment ' + (i + 1) + ': q(t' + (i + 1) + ') = q' + (i + 1)); put(i, dRow(order, pts[i + 1].t, 0), pts[i + 1].q, 'segment ' + (i + 1) + ': q(t' + (i + 2) + ') = q' + (i + 2)); }
+  [0, n].forEach(i => { const seg = i === 0 ? 0 : n - 1; for (let k = 1; k <= s; k++) { let val = pts[i].d[k]; if (val == null) { val = 0; notes.push(DN[k] + ' at P' + (i + 1) + ' not given: taken as 0.'); } put(seg, dRow(order, pts[i].t, k), val, DN[k] + '(t' + (i + 1) + ') = ' + f(val)); } });
+  for (let i = 1; i < n; i++) {
+    let g = 0;
+    for (let k = 1; k <= s; k++) { const val = pts[i].d[k]; if (val != null) { g++; put(i - 1, dRow(order, pts[i].t, k), val, 'segment ' + i + ': ' + DN[k] + '(t' + (i + 1) + ') = ' + f(val)); put(i, dRow(order, pts[i].t, k), val, 'segment ' + (i + 1) + ': ' + DN[k] + '(t' + (i + 1) + ') = ' + f(val)); } else cont(i, k); }
+    for (let k = s + 1; k <= s + (s - g); k++) cont(i, k);
+  }
+  pts.forEach((p, i) => { for (let k = s + 1; k < p.d.length; k++) if (p.d[k] != null) notes.push(DN[k] + ' at P' + (i + 1) + ' is ignored: a ' + (order === 3 ? 'cubic' : 'quintic') + ' can only be given ' + (order === 3 ? 'q and q̇' : 'q, q̇ and q̈') + ' (use quintic).'); });
+  const c = RB.solve(M, b);
+  const segs = []; for (let i = 0; i < n; i++) segs.push({ t0: pts[i].t, t1: pts[i + 1].t, c: c.slice(i * w, (i + 1) * w) });
+  return { segs, M, b, lab, notes: [...new Set(notes)] };
+};
+const cellNum = x => { const t = String(x == null ? '' : x).trim(); return t === '' || t === '-' || t === '?' ? null : RB.num(t); };
+
+CALCS.push({
+  id: 'viatraj', topic: 'traj', title: 'Trajectory through several points (via points): cubic or quintic per segment, with speeds / accelerations at each point',
+  desc: 'One row per point, in time order: <code>t | q | q̇ | q̈</code>. Use <b>+ point</b> to add as many as you need. Leave q̇ or q̈ empty where the problem does not give it: at the first and last point an empty value means 0 (start/stop at rest); at a via point it means “smooth”, i.e. the two neighbouring segments must agree there (q̇ and q̈ continuous). Each segment between two consecutive points gets its own polynomial q<sub>i</sub>(t) = c₀ + c₁t + c₂t² + … in absolute time t, and all conditions are solved together.',
+  inputs: [
+    { id: 'ord', label: 'Polynomial per segment', type: 'select', opts: [['3', 'Cubic (q, q̇ at each point)'], ['5', 'Quintic (q, q̇, q̈ at each point)']], def: '3' },
+    { id: 'pts', label: 'Points (empty speed / acceleration = not given)', type: 'area', ed: 'rows', sep: '|', cols: [{ h: 't', w: 70 }, { h: 'q', w: 110 }, { h: 'q̇ (optional)', w: 100 }, { h: 'q̈ (optional)', w: 100 }], newRow: ['', '', '', ''], addLabel: 'point', rows: 5, def: '0 | 0 | 0 | \n1 | 1 | | \n3 | 0 | 0 | ' }
+  ],
+  presets: [
+    { id: 'via3', name: 'Example: rest → via point (smooth) → rest, cubic', vals: { ord: '3', pts: '0 | 0 | 0 | \n1 | 1 | | \n3 | 0 | 0 | ' } },
+    { id: 'via5v', name: 'Example: via point with given speed, quintic', vals: { ord: '5', pts: '0 | 0 | 0 | 0\n2 | pi/4 | 0.5 | \n4 | pi/2 | 0 | 0' } },
+    { id: 'w25q32', name: 'Check: Exam Winter 2025 Q3.2 as two points (quintic)', vals: { ord: '5', pts: '0 | pi/4 | 0 | 0\n2 | 0 | 1 | 0' }, expect: 'c = (0.7854, 0, 0, −1.982, 1.611, −0.3348)' },
+    { id: 'l6j1', name: 'Check: Lecture 6 cubic, joint 1', vals: { ord: '3', pts: '0 | 0.25*pi | 0 | \n1 | 0.33*pi | 3.60 | ' }, expect: 'c = (0.785, 0, −2.842, 3.093)' }
+  ],
+  run(v, o) {
+    const ord = +v.raw('ord') || 3;
+    const rows = v.raw('pts').split('\n').map(l => l.trim()).filter(Boolean).map(l => { const p = l.split('|').map(x => x.trim()); while (p.length < 4) p.push(''); return p; });
+    const pts = rows.map((p, i) => { const t = cellNum(p[0]), q = cellNum(p[1]); if (t == null || q == null) throw new Error('point ' + (i + 1) + ': t and q are required'); return { t, q, d: [q, cellNum(p[2]), cellNum(p[3])] }; });
+    if (pts.length < 2) throw new Error('add at least 2 points');
+    const r = RB.viaTraj(ord, pts);
+    r.notes.forEach(x => o.note(x));
+    const cl = Array.from({ length: ord + 1 }, (_, i) => 'c<sub>' + i + '</sub>');
+    o.title('Coefficients of each segment (absolute time t)');
+    o.h('<table class="grid"><tr><th>segment</th><th>t</th>' + cl.map(c => '<th>' + c + '</th>').join('') + '</tr>' + r.segs.map((s, i) => '<tr><td>' + (i + 1) + ' (P' + (i + 1) + '→P' + (i + 2) + ')</td><td>' + f(s.t0) + ' … ' + f(s.t1) + '</td>' + s.c.map(c => '<td>' + f(c, 5) + '</td>').join('') + '</tr>').join('') + '</table>');
+    r.segs.forEach((s, i) => o.p('q<sub>' + (i + 1) + '</sub>(t) = ' + RB.fpoly(s.c.slice().reverse(), 't', 5) + ' &nbsp; <span class="mute">for ' + f(s.t0) + ' ≤ t ≤ ' + f(s.t1) + '</span>'));
+    // values at the points
+    const ev = (s, t, k) => { let c = s.c; for (let i = 0; i < k; i++) c = RB.polyder(c); return RB.polyval(c, t); };
+    o.title('Check at every point (left / right segment)');
+    o.h('<table class="grid"><tr><th>point</th><th>t</th><th>q</th><th>q̇</th><th>q̈</th></tr>' + pts.map((p, i) => {
+      const L = r.segs[i - 1], Rr = r.segs[i];
+      const cell = k => { const a = L ? ev(L, p.t, k) : null, b = Rr ? ev(Rr, p.t, k) : null; const vals = [a, b].filter(x => x != null); const same = vals.length < 2 || Math.abs(vals[0] - vals[1]) < 1e-7 * Math.max(1, Math.abs(vals[0])); return same ? f(vals[0], 5) : f(a, 5) + ' / ' + f(b, 5); };
+      return '<tr><td>P' + (i + 1) + '</td><td>' + f(p.t) + '</td><td>' + cell(0) + '</td><td>' + cell(1) + '</td><td>' + cell(2) + '</td></tr>'; }).join('') + '</table>');
+    o.details('All conditions as one linear system M c = b', '<ol class="steps">' + r.lab.map((l, i) => '<li>' + l + ' &nbsp; <span class="mute">(b = ' + f(r.b[i], 5) + ')</span></li>').join('') + '</ol>');
+    // plot
+    const t0 = pts[0].t, t1 = pts[pts.length - 1].t, NP = 400, ts = [];
+    for (let i = 0; i <= NP; i++) ts.push(t0 + (t1 - t0) * i / NP);
+    const segAt = t => r.segs.find(s => t <= s.t1 + 1e-12) || r.segs[r.segs.length - 1];
+    const Q = k => ts.map(t => [t, ev(segAt(t), t, k)]);
+    const dots = k => pts.filter(p => p.d[k] != null).map(p => [p.t, p.d[k]]);
+    const marks = pts.slice(1, -1).map((p, i) => [p.t, 'P' + (i + 2)]);
+    o.viz((el, ctx) => VZ.scrub(el, ctx.key, { t0, t1, panels: [
+      { series: [{ name: 'q(t)', pts: Q(0), dots: dots(0) }], ylabel: 'q', marks },
+      { series: [{ name: 'q̇(t)', pts: Q(1), color: '#ff9f43', dots: dots(1) }], ylabel: 'q̇', marks },
+      { series: [{ name: 'q̈(t)', pts: Q(2), color: '#3ddc97', dots: ord === 5 ? dots(2) : [] }], ylabel: 'q̈', marks }],
+      read: t => { const s = segAt(t); return 'segment ' + (r.segs.indexOf(s) + 1) + ': q = <b>' + f(ev(s, t, 0), 5) + '</b> &nbsp; q̇ = <b>' + f(ev(s, t, 1), 5) + '</b> &nbsp; q̈ = <b>' + f(ev(s, t, 2), 5) + '</b>'; } }));
+    o.note('Dots = the values you gave. Vertical marks = via points.' + (ord === 3 && pts.slice(1, -1).some(p => p.d[1] != null) ? ' A cubic cannot make q̈ continuous when you fix q̇ at a via point, so q̈ can jump there.' : ''));
+    const mx = k => Math.max(...ts.map(t => Math.abs(ev(segAt(t), t, k))));
+    o.kv([['max |q̇|', f(mx(1))], ['max |q̈|', f(mx(2))]]);
   }
 });
 })(typeof globalThis !== 'undefined' ? globalThis : this);

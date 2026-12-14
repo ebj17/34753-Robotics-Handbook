@@ -229,6 +229,25 @@ P.push({ id: 'task19', src: 'Exam 2019 P4.1 · Exam 2020 P4.1–4.2', title: 'Ta
   ans: 'See the matrices above.',
   calc: [['task', 'e19p41', '2019 P4.1'], ['task', 'e20p41', '2020 P4.1'], ['task', 'e20p42', '2020 P4.2']] });
 
+P.push({ id: 'taskp4', src: 'Problem 4 (UR-5 on a table) · Task1 and Task2', title: 'Task frames from measured points, step by step (normalise, cross product, re-orthogonalise)', kw: 'task frame ur-5 ur5 table p0 px py p1 p2 normalise cross product re-orthogonalise task1 task2 matlab 23 5.7',
+  q: 'A UR-5 robot is mounted on a table. Task1 is defined by P0 (origin), Px (on the x-axis) and Py (on the y-axis), right-handed with z up from the table: P0 = [0.25, 0.25, 0.15], Px = [0.4526, 0.3357, 0.15], Py = [0.0942, 0.6184, 0.15] m. Find T<sub>Task1</sub><sup>B</sup>. Task2 is defined by P0 (origin), P1 on the x-axis and P2 somewhere in the x-y plane, with z = P0P1 × P0P2: P0 = [0.4, 0.2, 0.15], P1 = [0.6388, 0.224, 0.15], P2 = [0.5321, 0.2903, 0.15] m.',
+  given: 'Coordinates read from the robot controller (base frame).',
+  steps: [
+    String.raw`The columns of T are the task frame's axes and origin, written in base coordinates: build each axis from the points, normalise it to length 1, and stack: \[T_{Task}^B = \begin{bmatrix} \hat{x} & \hat{y} & \hat{z} & P_0 \\ 0 & 0 & 0 & 1 \end{bmatrix}\]`,
+    String.raw`<b>Task1, x-axis</b> (from P0 towards Px, normalised): \[\vec{x} = P_x - P_0 = \begin{bmatrix} 0.2026 \\ 0.0857 \\ 0 \end{bmatrix}\] \[|\vec{x}| = \sqrt{0.2026^2 + 0.0857^2} = 0.2200\] \[\hat{x} = \frac{\vec{x}}{|\vec{x}|} = \begin{bmatrix} 0.9210 \\ 0.3896 \\ 0 \end{bmatrix}\]`,
+    String.raw`<b>Provisional y-axis</b> (from P0 towards Py, normalised): \[\vec{y} = P_y - P_0 = \begin{bmatrix} -0.1558 \\ 0.3684 \\ 0 \end{bmatrix}\] \[|\vec{y}| = 0.4000\] \[\hat{y}' = \begin{bmatrix} -0.3895 \\ 0.9210 \\ 0 \end{bmatrix}\]`,
+    String.raw`<b>z-axis</b>: a cross product, which makes the frame right-handed: \[\hat{z} = \frac{\hat{x} \times \hat{y}'}{|\hat{x} \times \hat{y}'|} = \begin{bmatrix} 0 \\ 0 \\ 1 \end{bmatrix}\] It points up from the table, as the question says ✓.`,
+    String.raw`<b>Recompute y</b> so it is exactly perpendicular (measured points are never perfectly at 90°, so do not use \(\hat{y}'\) directly): \[\hat{y} = \hat{z} \times \hat{x} = \begin{bmatrix} -0.3896 \\ 0.9210 \\ 0 \end{bmatrix}\]`,
+    String.raw`<b>Stack</b>: \[T_{Task1}^B = \begin{bmatrix} 0.9210 & -0.3896 & 0 & 0.25 \\ 0.3896 & 0.9210 & 0 & 0.25 \\ 0 & 0 & 1 & 0.15 \\ 0 & 0 & 0 & 1 \end{bmatrix}\] Check: a pure rotation about z by \[\theta = \operatorname{atan2}(0.3896,\ 0.9210) \approx 23^\circ\] since \(\cos 23^\circ \approx 0.921\) and \(\sin 23^\circ \approx 0.391\).`,
+    String.raw`<b>Task2, x-axis</b>: \[\vec{x} = P_1 - P_0 = \begin{bmatrix} 0.2388 \\ 0.0240 \\ 0 \end{bmatrix}\] \[|\vec{x}| = 0.2400\] \[\hat{x} = \begin{bmatrix} 0.995 \\ 0.100 \\ 0 \end{bmatrix}\]`,
+    String.raw`<b>z-axis</b> from the cross product given in the question: \[\hat{z} = \frac{\overrightarrow{P_0P_1} \times \overrightarrow{P_0P_2}}{\left|\overrightarrow{P_0P_1} \times \overrightarrow{P_0P_2}\right|} = \begin{bmatrix} 0 \\ 0 \\ 1 \end{bmatrix}\]`,
+    String.raw`<b>y-axis</b>: \[\hat{y} = \hat{z} \times \hat{x} = \begin{bmatrix} -0.100 \\ 0.995 \\ 0 \end{bmatrix}\] P2 is just some point in the plane, not on the y-axis, so y can only come from \(\hat{z} \times \hat{x}\), never from \(P_2 - P_0\) directly.`,
+    String.raw`<b>Result</b>: \[T_{Task2}^B = \begin{bmatrix} 0.995 & -0.100 & 0 & 0.40 \\ 0.100 & 0.995 & 0 & 0.20 \\ 0 & 0 & 1 & 0.15 \\ 0 & 0 & 0 & 1 \end{bmatrix}\] a rotation of about 5.7° about z.`,
+    '<b>MATLAB</b> (Task1): <pre>P0 = [0.25; 0.25; 0.15];\nPx = [0.4526; 0.3357; 0.15];\nPy = [0.0942; 0.6184; 0.15];\n\nx = (Px - P0) / norm(Px - P0);\nz = cross(x, Py - P0);\nz = z / norm(z);\ny = cross(z, x);\n\nT = [x y z P0; 0 0 0 1]</pre>'],
+  ans: 'T<sub>Task1</sub><sup>B</sup> = [0.9210 −0.3896 0 0.25; 0.3896 0.9210 0 0.25; 0 0 1 0.15] (≈ 23° about z); T<sub>Task2</sub><sup>B</sup> = [0.995 −0.100 0 0.40; 0.100 0.995 0 0.20; 0 0 1 0.15] (≈ 5.7° about z).',
+  trap: 'Py on the y-axis vs P2 only in the plane: in the second case ŷ must come from ẑ × x̂. Even with Py on the axis, re-orthogonalise (ŷ = ẑ × x̂) so the rotation part is exactly orthonormal.',
+  calc: [['task', 'p4t1', 'Task1 (worked steps)'], ['task', 'p4t2', 'Task2 (worked steps)']] });
+
 P.push({ id: 'concepts', src: 'Sensors lecture · theory questions', title: 'Short theory questions (sensors and vision lecture)', kw: 'theory concept question intrinsic extrinsic backward projection why stereo sensor fusion pbvs ibvs erosion dilation corner blob',
   q: 'Typical short questions that come straight from the lecture slides.',
   given: '',
