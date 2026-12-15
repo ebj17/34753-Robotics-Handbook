@@ -332,6 +332,8 @@ function sectionHead(o, sep, nums) {
   c.desc += ' <b>Letters</b>: the same loop is also solved with the parameters as letters (q/q*, q/D, N(s) and e<sub>ss</sub> as formulas). Parameters without a value stay letters.';
   c.inputs.push({ id: 'sym', label: 'Letters (general formula)', type: 'select', opts: [['also', 'Show the letters version below the numbers'], ['auto', 'Only when a value is missing']], def: 'also' });
   c.presets.push({ id: 'symPI', name: 'Letters: PI on 1/(J s² + B s), load torque D (no numbers)', vals: { par: '', C: 'Kp + Ki/s', P: '1/(J*s^2 + B*s)', F: '0', H: '1', dloc: 'in', Dg: '1', r: 'qr', d: 'D', solve: '', sym: 'also' }, expect: 'q/q* = (Kp s + Ki)/(J s³ + B s² + Kp s + Ki); e_ss = 0' });
+  c.presets.push({ id: 'symFF', name: 'Letters: PD + feed-forward a s + c on 1/(J s + b), load torque D (like Exam 2016 P5)', vals: { par: '', C: 'Kp + Kd*s', P: '1/(J*s + b)', F: 'a*s + c', H: '1', dloc: 'in', Dg: '1', r: 'qr', d: 'D', solve: '', sym: 'also' }, expect: 'q = [((Kd + a)s + Kp + c) q* − D] / ((J + Kd)s + Kp + b)' });
+  c.presets.push({ id: 'symFFp', name: 'Letters: perfect feed-forward F = J s² + B s on 1/(J s² + B s) with PD', vals: { par: '', C: 'Kp + Kd*s', P: '1/(J*s^2 + B*s)', F: 'J*s^2 + B*s', H: '1', dloc: 'in', Dg: '1', r: 'qr', d: 'D', solve: '', sym: 'also' }, expect: 'q/q* = 1: q = [(J s² + (B + Kd)s + Kp) q* − D] / (J s² + (B + Kd)s + Kp)' });
   c.run = function (v, o) {
     let numErr = null;
     try { orig.call(this, v, o); } catch (e) { numErr = e; }
@@ -344,11 +346,57 @@ function sectionHead(o, sep, nums) {
       const den = R.add(R.const(1), R.mul(R.mul(C, P), H));
       const Tr = R.simplify(R.div(R.mul(R.add(C, F), P), den));
       const Td = R.simplify(v.raw('dloc') === 'in' ? R.div(R.mul(P, Dg), den) : R.div(R.neg(Dg), den));
-      sys = { C, P, F, H, Tr, Td };
+      sys = { C, P, F, H, Dg, Tr, Td };
     } catch (e) { if (numErr) throw numErr; o.note('Letters version not available: ' + UI.esc(e.message)); return; }
     if (numErr) o.parts = [];
     sectionHead(o, !numErr, D.nums);
     SY.legendStart();
+    { // hand steps as in the exam solution: loop equation → isolate q → E = q^r − q → e_ss
+      const dIn = v.raw('dloc') === 'in';
+      const isC = (x, c) => R.isConst(R.simplify(x)) === c;
+      const p = x => { const t = T(x, TFO); return /[+-]/.test(t.replace(/^-/, '')) ? '\\left(' + t + '\\right)' : t; };
+      const Pinv = R.simplify(R.div(R.const(1), sys.P));
+      const Hq = isC(sys.H, 1) ? 'q' : p(sys.H) + 'q', DgD = isC(sys.Dg || R.const(1), 1) ? 'D' : p(sys.Dg) + 'D';
+      let lhs = isC(sys.C, 0) ? '' : '(q^r - ' + Hq + ')' + p(sys.C);
+      if (!isC(sys.F, 0)) lhs += (lhs ? ' + ' : '') + p(sys.F) + 'q^r';
+      let eq;
+      if (dIn) { lhs += isC(sys.Dg, -1) ? ' + D' : ' - ' + DgD; eq = lhs + ' = ' + (Pinv.d.length ? '\\frac{q}{' + T(sys.P, TFO) + '}' : 'q' + p(Pinv)); }
+      else eq = (Pinv.d.length ? '\\frac{q - ' + DgD + '}{' + T(sys.P, TFO) + '}' : '(q - ' + DgD + ')' + p(Pinv)) + ' = ' + lhs;
+      const steps = [];
+      steps.push('Summing point (input to the plant = what the plant turns into q):' + UI.tex('\\displaystyle ' + eq, true));
+      try {
+        const one = R.const(1), dd = x => R.fromPoly(R.den(x));
+        let Nn = R.simplify(R.mul(R.add(one, R.mul(R.mul(sys.C, sys.P), sys.H)), R.mul(R.mul(dd(sys.C), dd(sys.P)), dd(sys.H))));
+        let A = R.simplify(R.mul(sys.Tr, Nn)), B = R.simplify(R.mul(sys.Td, Nn));
+        if (Nn.d.length || A.d.length || B.d.length) { Nn = dd(sys.Tr); A = R.simplify(R.mul(sys.Tr, Nn)); B = R.simplify(R.mul(sys.Td, Nn)); }
+        if (A.d.length || B.d.length) { Nn = dd(sys.Td); A = R.simplify(R.mul(sys.Tr, Nn)); B = R.simplify(R.mul(sys.Td, Nn)); }
+        if (!A.d.length && !B.d.length && !sys.P.n.length && sys.P.k && Math.abs(sys.P.k - 1) > 1e-12) { // keep the plant's own denominator, e.g. (K_d + 3)s + K_p + 0.5 not (K_d/3 + 1)s + …
+          const k = R.const(1 / sys.P.k); Nn = R.mul(k, Nn); A = R.mul(k, A); B = R.mul(k, B);
+        }
+        if (!A.d.length && !B.d.length) {
+          const term = (X, name, first) => { const c = R.isConst(X); if (c === 0) return ''; if (c === 1) return (first ? '' : ' + ') + name; if (c === -1) return ' - ' + name;
+            if (c != null) return (c < 0 ? ' - ' + T(R.const(-c)) : (first ? '' : ' + ') + T(X)) + '\\,' + name; const t = T(X, TFO);
+            if (!first && /^-/.test(t) && !/[+-]/.test(t.slice(1))) return ' - ' + t.slice(1) + '\\,' + name; return (first ? '' : ' + ') + p(X) + '\\,' + name; };
+          const qnum = (term(A, 'q^r', true) + term(R.simplify(R.neg(B)), 'D', false)).replace(/^ \+ /, '') || '0';
+          const qx = '\\frac{' + qnum + '}{' + T(Nn, TFO) + '}';
+          steps.push('Isolate q:' + UI.tex('\\displaystyle q = ' + qx, true));
+          const Em = R.simplify(R.sub(Nn, A));
+          const enum_ = (term(Em, 'q^r', true) + term(B, 'D', false)).replace(/^ \+ /, '') || '0';
+          steps.push('Error:' + UI.tex('\\displaystyle E = q^r - q = q^r - ' + qx + ' = \\frac{' + enum_ + '}{' + T(Nn, TFO) + '}', true));
+          const n0 = R.at0(Nn, 's');
+          if (!n0.inf && R.isConst(n0.val) !== 0) {
+            const a0 = R.at0(R.div(Em, Nn), 's'), b0 = R.at0(R.div(B, Nn), 's'), ea = R.at0(Em, 's'), eb = R.at0(B, 's');
+            if (!a0.inf && !b0.inf) {
+              const top = (term(ea.val, 'q^r', true) + term(eb.val, 'D', false)).replace(/^ \+ /, '');
+              const ess = !top ? '0' : '\\frac{' + top + '}{' + T(n0.val) + '}';
+              steps.push('Steady state, step inputs q<sup>r</sup>/s and D/s (final-value theorem, s → 0, closed loop stable):' + UI.tex('\\displaystyle E_{ss} = \\lim_{s\\to 0} s\\,E(s) = ' + ess, true));
+            }
+          }
+          o.title('Hand steps (exam layout)'); o.steps(steps);
+          o.answer(UI.tex('\\displaystyle q = ' + qx));
+        } else { o.title('Hand steps (exam layout)'); o.steps(steps); }
+      } catch (e) { o.title('Hand steps (exam layout)'); o.steps(steps); }
+    }
     o.tex('\\frac{q}{q^*} = ' + T(sys.Tr, TFO) + ',\\qquad \\frac{q}{-D} = ' + T(sys.Td, TFO));
     charInfo(o, sys.Tr, '\\text{closed-loop characteristic polynomial } N(s)');
     const e1 = R.at0(R.simplify(R.sub(R.const(1), sys.Tr)), 's'), e2 = R.at0(sys.Td, 's');
