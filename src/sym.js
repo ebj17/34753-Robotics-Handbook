@@ -464,6 +464,9 @@ M.T = A => A[0].map((_, j) => A.map(r => r[j]));
 M.eye = n => Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => R.const(i === j ? 1 : 0)));
 M.det = A => { const n = A.length; if (n !== A[0].length) throw new Error('det needs a square matrix'); if (n === 1) return A[0][0]; let s = ZERO(); for (let j = 0; j < n; j++) { if (!A[0][j].k) continue; const minor = A.slice(1).map(r => r.filter((_, k) => k !== j)); s = R.add(s, R.mul(R.const(j % 2 ? -1 : 1), R.mul(A[0][j], M.det(minor)))); } return R.simplify(s); };
 M.inv = A => { const n = A.length; const d = M.det(A); if (!d.k) throw new Error('matrix is singular (det = 0)'); if (n === 1) return [[R.inv(d)]]; return A.map((_, i) => A.map((__, j) => { const minor = A.filter((_, r) => r !== j).map(r => r.filter((_, c) => c !== i)); return R.simplify(R.div(R.mul(R.const((i + j) % 2 ? -1 : 1), M.det(minor)), d)); })); };
+/* homogeneous transform [R p; 0 0 0 1] → inverse [Rᵀ −Rᵀp; 0 0 0 1] (cleaner than cofactors) */
+M.isH = A => { if (!(A.length === 4 && A[0].length === 4 && [0, 0, 0, 1].every((c, j) => R.isConst(A[3][j]) === c))) return false; try { const Rm = A.slice(0, 3).map(r => r.slice(0, 3)), I = M.mul(M.T(Rm), Rm); return I.every((r, i) => r.every((x, j) => { const c = R.isConst(R.simplify(x)); return c != null && Math.abs(c - (i === j ? 1 : 0)) < 1e-9; })); } catch (e) { return false; } };
+M.invH = A => { const Rt = M.T(A.slice(0, 3).map(r => r.slice(0, 3))), p = A.slice(0, 3).map(r => [r[3]]); const q = M.mul(Rt, p); return M.H(Rt, q.map(r => R.simplify(R.neg(r[0])))); };
 M.col = v => v.map(x => [x]);
 M.flat = A => A.length === 1 ? A[0] : A.map(r => { if (r.length !== 1) throw new Error('expected a vector'); return r[0]; });
 M.cross = (a, b) => { a = M.flat(a); b = M.flat(b); return M.col([R.sub(R.mul(a[1], b[2]), R.mul(a[2], b[1])), R.sub(R.mul(a[2], b[0]), R.mul(a[0], b[2])), R.sub(R.mul(a[0], b[1]), R.mul(a[1], b[0]))].map(R.simplify)); };
@@ -521,8 +524,19 @@ function ev(n, ctx) {
       if (FN[lname]) return FN[lname](...args.map(a => scal(a)));
       if (MFN[lname]) return MFN[lname](...args.map(a => scal(a)));
       switch (lname) {
-        case 'transpose': return M.T(args[0]);
-        case 'inv': return isM(args[0]) ? M.inv(args[0]) : R.inv(args[0]);
+        case 'transpose': case 't': return isM(args[0]) ? M.T(args[0]) : args[0];
+        case 'inv': return isM(args[0]) ? (M.isH(args[0]) ? M.invH(args[0]) : M.inv(args[0])) : R.inv(args[0]);
+        /* Matrix-scratchpad names (also usable here): R(H), p(H), col(T,k), x/y/zaxis(T), hom, skew, norm, unit, zeros, trace */
+        case 'r': { const A = args[0]; if (!isM(A) || A.length < 3 || A[0].length < 3) throw new Error('R(H) needs a 3×3 or 4×4 matrix'); return A.slice(0, 3).map(r => r.slice(0, 3)); }
+        case 'p': { const A = args[0]; if (!isM(A) || A[0].length < 4) throw new Error('p(H) needs a 4×4 matrix'); return A.slice(0, 3).map(r => [r[3]]); }
+        case 'col': { const A = args[0]; if (args.length < 2) return M.col(M.flat(A)); const j = R.isConst(scal(args[1])) - 1; if (!(j >= 0 && j < A[0].length)) throw new Error('col(T, k): k must be 1…' + A[0].length); return A.slice(0, Math.min(3, A.length)).map(r => [r[j]]); }
+        case 'xaxis': case 'yaxis': case 'zaxis': { const j = 'xyz'.indexOf(lname[0]); return args[0].slice(0, 3).map(r => [r[j]]); }
+        case 'hom': return M.col(M.flat(args[0]).concat([R.const(1)]));
+        case 'skew': { const [x, y, z] = M.flat(args[0]), O = R.const(0); return [[O, R.neg(z), y], [z, O, R.neg(x)], [R.neg(y), x, O]]; }
+        case 'norm': { const a = isM(args[0]) ? M.flat(args[0]) : [args[0]]; return FN.sqrt(R.simplify(a.reduce((s, x) => R.add(s, R.mul(x, x)), ZERO()))); }
+        case 'unit': case 'normalize': { const a = M.flat(args[0]); const nn = FN.sqrt(R.simplify(a.reduce((s, x) => R.add(s, R.mul(x, x)), ZERO()))); return M.col(a.map(x => R.simplify(R.div(x, nn)))); }
+        case 'zeros': { const m = R.isConst(scal(args[0])), k = args[1] ? R.isConst(scal(args[1])) : m; return Array.from({ length: m }, () => Array.from({ length: k }, () => R.const(0))); }
+        case 'trace': return R.simplify(args[0].reduce((s, r, i) => R.add(s, r[i]), ZERO()));
         case 'det': return M.det(args[0]);
         case 'cross': return M.cross(args[0], args[1]);
         case 'dot': { const a = M.flat(args[0]), b = M.flat(args[1]); return R.simplify(a.reduce((s, x, i) => R.add(s, R.mul(x, b[i])), ZERO())); }

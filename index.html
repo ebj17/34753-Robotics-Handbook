@@ -1426,6 +1426,9 @@ M.T = A => A[0].map((_, j) => A.map(r => r[j]));
 M.eye = n => Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => R.const(i === j ? 1 : 0)));
 M.det = A => { const n = A.length; if (n !== A[0].length) throw new Error('det needs a square matrix'); if (n === 1) return A[0][0]; let s = ZERO(); for (let j = 0; j < n; j++) { if (!A[0][j].k) continue; const minor = A.slice(1).map(r => r.filter((_, k) => k !== j)); s = R.add(s, R.mul(R.const(j % 2 ? -1 : 1), R.mul(A[0][j], M.det(minor)))); } return R.simplify(s); };
 M.inv = A => { const n = A.length; const d = M.det(A); if (!d.k) throw new Error('matrix is singular (det = 0)'); if (n === 1) return [[R.inv(d)]]; return A.map((_, i) => A.map((__, j) => { const minor = A.filter((_, r) => r !== j).map(r => r.filter((_, c) => c !== i)); return R.simplify(R.div(R.mul(R.const((i + j) % 2 ? -1 : 1), M.det(minor)), d)); })); };
+/* homogeneous transform [R p; 0 0 0 1] → inverse [Rᵀ −Rᵀp; 0 0 0 1] (cleaner than cofactors) */
+M.isH = A => { if (!(A.length === 4 && A[0].length === 4 && [0, 0, 0, 1].every((c, j) => R.isConst(A[3][j]) === c))) return false; try { const Rm = A.slice(0, 3).map(r => r.slice(0, 3)), I = M.mul(M.T(Rm), Rm); return I.every((r, i) => r.every((x, j) => { const c = R.isConst(R.simplify(x)); return c != null && Math.abs(c - (i === j ? 1 : 0)) < 1e-9; })); } catch (e) { return false; } };
+M.invH = A => { const Rt = M.T(A.slice(0, 3).map(r => r.slice(0, 3))), p = A.slice(0, 3).map(r => [r[3]]); const q = M.mul(Rt, p); return M.H(Rt, q.map(r => R.simplify(R.neg(r[0])))); };
 M.col = v => v.map(x => [x]);
 M.flat = A => A.length === 1 ? A[0] : A.map(r => { if (r.length !== 1) throw new Error('expected a vector'); return r[0]; });
 M.cross = (a, b) => { a = M.flat(a); b = M.flat(b); return M.col([R.sub(R.mul(a[1], b[2]), R.mul(a[2], b[1])), R.sub(R.mul(a[2], b[0]), R.mul(a[0], b[2])), R.sub(R.mul(a[0], b[1]), R.mul(a[1], b[0]))].map(R.simplify)); };
@@ -1483,8 +1486,19 @@ function ev(n, ctx) {
       if (FN[lname]) return FN[lname](...args.map(a => scal(a)));
       if (MFN[lname]) return MFN[lname](...args.map(a => scal(a)));
       switch (lname) {
-        case 'transpose': return M.T(args[0]);
-        case 'inv': return isM(args[0]) ? M.inv(args[0]) : R.inv(args[0]);
+        case 'transpose': case 't': return isM(args[0]) ? M.T(args[0]) : args[0];
+        case 'inv': return isM(args[0]) ? (M.isH(args[0]) ? M.invH(args[0]) : M.inv(args[0])) : R.inv(args[0]);
+        /* Matrix-scratchpad names (also usable here): R(H), p(H), col(T,k), x/y/zaxis(T), hom, skew, norm, unit, zeros, trace */
+        case 'r': { const A = args[0]; if (!isM(A) || A.length < 3 || A[0].length < 3) throw new Error('R(H) needs a 3×3 or 4×4 matrix'); return A.slice(0, 3).map(r => r.slice(0, 3)); }
+        case 'p': { const A = args[0]; if (!isM(A) || A[0].length < 4) throw new Error('p(H) needs a 4×4 matrix'); return A.slice(0, 3).map(r => [r[3]]); }
+        case 'col': { const A = args[0]; if (args.length < 2) return M.col(M.flat(A)); const j = R.isConst(scal(args[1])) - 1; if (!(j >= 0 && j < A[0].length)) throw new Error('col(T, k): k must be 1…' + A[0].length); return A.slice(0, Math.min(3, A.length)).map(r => [r[j]]); }
+        case 'xaxis': case 'yaxis': case 'zaxis': { const j = 'xyz'.indexOf(lname[0]); return args[0].slice(0, 3).map(r => [r[j]]); }
+        case 'hom': return M.col(M.flat(args[0]).concat([R.const(1)]));
+        case 'skew': { const [x, y, z] = M.flat(args[0]), O = R.const(0); return [[O, R.neg(z), y], [z, O, R.neg(x)], [R.neg(y), x, O]]; }
+        case 'norm': { const a = isM(args[0]) ? M.flat(args[0]) : [args[0]]; return FN.sqrt(R.simplify(a.reduce((s, x) => R.add(s, R.mul(x, x)), ZERO()))); }
+        case 'unit': case 'normalize': { const a = M.flat(args[0]); const nn = FN.sqrt(R.simplify(a.reduce((s, x) => R.add(s, R.mul(x, x)), ZERO()))); return M.col(a.map(x => R.simplify(R.div(x, nn)))); }
+        case 'zeros': { const m = R.isConst(scal(args[0])), k = args[1] ? R.isConst(scal(args[1])) : m; return Array.from({ length: m }, () => Array.from({ length: k }, () => R.const(0))); }
+        case 'trace': return R.simplify(args[0].reduce((s, r, i) => R.add(s, r[i]), ZERO()));
         case 'det': return M.det(args[0]);
         case 'cross': return M.cross(args[0], args[1]);
         case 'dot': { const a = M.flat(args[0]), b = M.flat(args[1]); return R.simplify(a.reduce((s, x, i) => R.add(s, R.mul(x, b[i])), ZERO())); }
@@ -2478,7 +2492,7 @@ add({
 
 add({
   id: 'matlab', topic: 'tools', title: 'Matrix scratchpad (Matlab-like)',
-  desc: 'Assign with <code>name = expression</code>, one per line (a trailing <code>;</code> hides the line). Matrices: <code>[1 0 0; 0 1 0; 0 0 1]</code>. Functions: <code>inv, T or \'</code> (transpose), <code>det, rank, pinv, norm, unit, cross, dot, skew, eye, rotx/roty/rotz(deg), Hrotx/Hroty/Hrotz(deg), trans(x,y,z), dh(θ,d,a,α), H(R,p), R(H), p(H), hom(v), rpy(R), zyz(R)</code>, scalar <code>sind, cosd, atan2d, sqrt, pi …</code>. Indexing: <code>A(2,4)</code>. <b>Cross products</b>: <code>cross(a, b)</code>, <code>col(T, 3)</code> / <code>zaxis(T)</code> (a column, first 3 rows), <code>normalize</code>; or define the matrices / vectors and use the cross-product builder below the result (pick any vector or any column of a matrix, e.g. z of T₁⁰ × (o₂ − o₁), with the determinant written out). For cross products with letters use the Symbolic calculator.',
+  desc: 'Assign with <code>name = expression</code>, one per line (a trailing <code>;</code> hides the line). Matrices: <code>[1 0 0; 0 1 0; 0 0 1]</code>. Functions: <code>inv, T or \'</code> (transpose), <code>det, rank, pinv, norm, unit, cross, dot, skew, eye, rotx/roty/rotz(deg), Hrotx/Hroty/Hrotz(deg), trans(x,y,z), dh(θ,d,a,α), H(R,p), R(H), p(H), hom(v), rpy(R), zyz(R)</code>, scalar <code>sind, cosd, atan2d, sqrt, pi …</code>. Indexing: <code>A(2,4)</code>. <b>Cross products</b>: <code>cross(a, b)</code>, <code>col(T, 3)</code> / <code>zaxis(T)</code> (a column, first 3 rows), <code>normalize</code>; or define the matrices / vectors and use the cross-product builder below the result (pick any vector or any column of a matrix, e.g. z of T₁⁰ × (o₂ − o₁), with the determinant written out).',
   inputs: [{ id: 'src', label: 'Script', type: 'area', rows: 9, def: 'A = rotz(30)*rotx(60)\nT01 = H(A, [1 2 3])\ninv(T01)' }],
   presets: [
     { id: 'wk4p1', name: 'Week 4 P1: velocity v₀ = R₁⁰ v₁', vals: { src: 'H10 = [0 -1 0 1; 1 0 0 -1; 0 0 1 0; 0 0 0 1]\nv1 = [3; 1; 0]\nv0 = R(H10)*v1' }, expect: 'v₀ = (−1, 3, 0)' },
@@ -5444,7 +5458,7 @@ S.push({ id: 'fmech', title: 'Mechanics formulas: energy, inertia, parallel axis
     return '<div class="spex"><div class="sphead"><b>' + title + '</b> <span class="spbtns"><button class="spcopy" type="button">Copy</button> <a class="btn" href="#c/' + calc + '/~' + encodeURIComponent(JSON.stringify(vals)) + '">Run it →</a></span></div><pre class="spcode">' + esc(shown) + '</pre></div>'; };
   const MX = 'matlab', SYC = 'symcas', CAL = 'calculus';
   const html =
-'<p>Three calculators take typed lines. <a href="#c/matlab">Matrix scratchpad</a> works with numbers, <a href="#c/symcas">Symbolic calculator</a> works with letters, and <a href="#c/calculus">Derivative &amp; integral calculator</a> does calculus with steps. <b>Copy</b> puts a script on the clipboard, and <b>Run it</b> opens the calculator with the script filled in. Lines starting with <code>%</code> are comments, and the <code>% →</code> comments show what the line gives.</p>' +
+'<p>Three calculators take typed lines. <a href="#c/matlab">Matrix scratchpad</a> works with numbers and letters (section 6b), <a href="#c/symcas">Symbolic calculator</a> works with letters, and <a href="#c/calculus">Derivative &amp; integral calculator</a> does calculus with steps. <b>Copy</b> puts a script on the clipboard, and <b>Run it</b> opens the calculator with the script filled in. Lines starting with <code>%</code> are comments, and the <code>% →</code> comments show what the line gives.</p>' +
 
 '<h3>1. Writing numbers, vectors and matrices (Matrix scratchpad)</h3>' +
 '<table class="grid"><tr><th>You want</th><th>Type</th></tr>' +
@@ -5509,6 +5523,14 @@ ex(MX, 'Vector basics', 'a = [1; 2; 3]\nb = [0; 1; -1]\ncross(a, b)     % → [-
 ex(MX, 'Jacobian of a 3R arm, column by column', 'T10 = dh(30, 0.4, 0, 90)\nT20 = T10*dh(45, 0, 0.5, 0)\nT30 = T20*dh(-60, 0, 0.3, 0)\nz0 = [0; 0; 1]\nJv1 = cross(z0, p(T30))\nJv2 = cross(zaxis(T10), p(T30) - p(T10))\nJv3 = cross(zaxis(T20), p(T30) - p(T20))\nJv = [Jv1(1) Jv2(1) Jv3(1); Jv1(2) Jv2(2) Jv3(2); Jv1(3) Jv2(3) Jv3(3)]\ndet(Jv)     % 0 means singular') +
 '<p class="mute small">The scratchpad also shows a product builder and a cross-product builder under the result: click matrices or columns instead of typing. For a full table-driven Jacobian use the Jacobian calculator.</p>' +
 
+'<h3>6b. Letters (variables) in the Matrix scratchpad</h3>' +
+'<p>The scratchpad also takes variables: any name it does not know, such as <code>q1</code>, <code>theta</code>, <code>a1</code> or <code>L2</code>, is kept as a letter and the line is worked out as a formula, simplified with sin² + cos² = 1 and the sum-angle rules (cos q₁ cos q₂ − sin q₁ sin q₂ = c₁₂). All the usual names keep working with letters: <code>rotx/roty/rotz</code> (3×3), <code>Hrotz</code>, <code>trans</code>, <code>dh</code>, <code>H</code>, <code>R(T)</code>, <code>p(T)</code>, <code>zaxis</code>, <code>inv</code>, <code>\'</code>, <code>det</code>, <code>cross</code>, plus <code>diff(f, q1)</code>, <code>jacobian(p, [q1, q2])</code>, <code>subs(f, q1, 30)</code> and <code>simplify</code>. Put <code>*</code> between factors (<code>a1*cos(q1)</code>). Fill in the <b>values</b> box (<code>q1 = 30, a1 = 0.5</code>) to also get numbers under each result.</p>' +
+ex(MX, 'Variables: cos(q1+q2), identities, derivative, substitution', 'cos(q1)*cos(q2) - sin(q1)*sin(q2)   % → c12\nsin(q1)^2 + cos(q1)^2               % → 1\nf = a1*cos(q1) + a2*cos(q1+q2)\ndiff(f, q1)                         % → -a1 s1 - a2 s12\nsubs(f, q2, 90)                     % → a1 c1 - a2 s1') +
+ex(MX, 'Rotations and transforms with variable angles', 'R = rotz(q1)*roty(q2)\nR\'*R                                % → identity\nT = Hrotz(q1)*trans(L1, 0, 0)*Hrotz(q2)*trans(L2, 0, 0)\np(T)                                % → [L1 c1 + L2 c12; L1 s1 + L2 s12; 0]\ninv(T)                               % → [R\' -R\'p; 0 0 0 1]') +
+ex(MX, 'DH chain in letters with numbers plugged in', 'A1 = dh(q1, d1, 0, 90)\nA2 = dh(q2, 0, a2, 0)\nT20 = A1*A2\no = p(T20)\nJv = jacobian(o, [q1, q2])', { vals: 'q1 = 30, q2 = 45, d1 = 0.4, a2 = 0.5' }) +
+ex(MX, 'Mixing numbers and letters', 'a1 = 0.5                            % numbers stay numbers\nT = dh(q1, 0, a1, 0)*dh(30, 0, 1, 0)\nT(1,4)') +
+'<div class="trap"><b>Degrees in letter lines.</b> In a line with letters, a number inside <code>sin</code>, <code>cos</code>, <code>rotz</code> or <code>dh</code> is in degrees (<code>pi</code> counts as 180° there), the same as <code>rotz(30)</code>. <code>cos(q1 + 90)</code> gives −s₁.</div>' +
+
 '<h3>7. Letters: Symbolic calculator</h3>' +
 '<p>Same idea with letters such as <code>q1</code>, <code>theta</code>, <code>a1</code>, <code>d2</code>. Put <code>*</code> between factors (<code>a1*cos(q1)</code>). Numbers inside sin and cos are <b>degrees</b>. Some names differ from the Matrix scratchpad:</p>' +
 '<table class="grid"><tr><th>What</th><th>Matrix scratchpad (numbers)</th><th>Symbolic calculator (letters)</th></tr>' +
@@ -5517,7 +5539,7 @@ ex(MX, 'Jacobian of a 3R arm, column by column', 'T10 = dh(30, 0.4, 0, 90)\nT20 
 '<tr><td>Translation</td><td><code>trans(x, y, z)</code></td><td><code>Trans(x, y, z)</code>, <code>Tx(a)</code>, <code>Ty</code>, <code>Tz(d)</code></td></tr>' +
 '<tr><td>DH matrix</td><td><code>dh(30, d, a, 90)</code></td><td><code>dh(q1, d1, a1, 90)</code></td></tr>' +
 '<tr><td>Build H from R and p</td><td><code>H(R, p)</code></td><td><code>H(R, p)</code> or <code>[Rz(q) [a; b; c]; 0 0 0 1]</code></td></tr>' +
-'<tr><td>Position of T</td><td><code>p(T)</code></td><td><code>[T(1,4); T(2,4); T(3,4)]</code></td></tr>' +
+'<tr><td>Position of T</td><td><code>p(T)</code></td><td><code>p(T)</code> or <code>[T(1,4); T(2,4); T(3,4)]</code></td></tr>' +
 '<tr><td>Inverse, transpose, det</td><td colspan="2"><code>inv(A)</code>, <code>A\'</code>, <code>det(A)</code>, <code>cross(a, b)</code>, <code>dot(a, b)</code>, <code>A(1,4)</code> in both</td></tr>' +
 '<tr><td>Calculus</td><td>none</td><td><code>diff(f, q1)</code>, <code>jacobian([f1; f2], [q1, q2])</code>, <code>subs(f, q1, 30)</code></td></tr>' +
 '<tr><td>Control</td><td>none</td><td><code>feedback(G, H)</code>, <code>series</code>, <code>parallel</code>, <code>lim0(X)</code> (s → 0), <code>num</code>, <code>den</code></td></tr></table>' +
@@ -5539,7 +5561,7 @@ ex(CAL, 'Tip velocity of a 2-link arm: d/dt of x and y', 'L1*cos(q1) + L2*cos(q1
 ex(CAL, 'Partial derivative ∂/∂q₁', 'L1*cos(q1) + t^2', { op: 'd', x: 'q1' }) +
 ex(CAL, 'Definite integral ∫₀ᵀ (v0 + a t) dt', 'v0 + a*t', { op: 'i', x: 't', lim: '0, T', vals: 'v0 = 2, a = 0.5, T = 4' }) +
 ex(CAL, 'Lagrange term d/dt(∂K/∂q̇)', 'diff(1/2*m*L^2*qdot^2, qdot)', { op: 'dt', x: '', tv: 'q' });
-  S.push({ id: 'fscratch', title: 'Scratchpad notation: how to type each calculation', kw: 'scratchpad notation syntax matlab type write matrix row separator semicolon vector inverse inv transpose det product trans rotx roty rotz hrotz dh H R p cross dot norm unit skew xaxis zaxis col rpy zyz hom chain transform frame change camera base object point jacobian column symbolic letters diff jacobian subs feedback lim0 derivative integral copy run', html, examples: EX });
+  S.push({ id: 'fscratch', title: 'Scratchpad notation: how to type each calculation', kw: 'scratchpad notation syntax variables letters symbolic q1 cos(q1+q2) simplify matlab type write matrix row separator semicolon vector inverse inv transpose det product trans rotx roty rotz hrotz dh H R p cross dot norm unit skew xaxis zaxis col rpy zyz hom chain transform frame change camera base object point jacobian column symbolic letters diff jacobian subs feedback lim0 derivative integral copy run', html, examples: EX });
   G.SP_EXAMPLES = EX;
 }
 
@@ -6933,6 +6955,63 @@ CALCS.push({
     legend(o);
   }
 });
+
+/* ===================== Matrix scratchpad with letters ===================== */
+/* A line that contains unknown names (q1, a1, theta…) or uses an earlier letters result is evaluated
+   symbolically with SY; numeric lines keep the original numeric path. Matlab names are mapped:
+   rotx/roty/rotz → 3×3 (Rx), Hrotx… → 4×4, cosd/sind → cos/sin. Numbers inside sin/cos/rotz/dh are degrees. */
+{
+  const c = byId('matlab'); const orig = c.run;
+  c.title = 'Matrix scratchpad (Matlab-like, numbers or letters)';
+  c.desc += '<br><b>Letters work too</b>: write <code>cos(q1+q2)</code>, <code>rotz(q1)</code>, <code>dh(q1, 0, a1, 0)*dh(q2, 0, a2, 0)</code>, <code>inv(T)</code>, <code>diff(f, q1)</code>, <code>jacobian(p, [q1, q2])</code>, <code>subs(T, q1, 30)</code>, <code>simplify(…)</code>. Results are simplified (sin² + cos² = 1, c₁c₂ − s₁s₂ = c₁₂) and shown as formulas. In a line with letters, numbers inside sin, cos, rotx/y/z and dh are <b>degrees</b> (<code>pi</code> = 180° there). Fill in the values box to also get numbers.';
+  c.inputs.push({ id: 'vals', label: 'Optional values for the letters (e.g. "q1 = 30, q2 = 45, a1 = 1"): numbers are shown under each letters result', type: 'text', def: '' });
+  c.presets.push(
+    { id: 'symrr', name: 'Letters: planar RR arm, T₂⁰, position, Jacobian, det J', vals: { src: 'T = dh(q1, 0, a1, 0) * dh(q2, 0, a2, 0)\no = p(T)\nJ = jacobian([o(1); o(2)], [q1, q2])\ndet(J)', vals: 'q1 = 30, q2 = 45, a1 = 1, a2 = 1' }, expect: 'T = [c12 −s12 0 a1c1+a2c12; …], det J = a₁a₂s₂' },
+    { id: 'symrot', name: 'Letters: rotz(q1)*rotz(q2), inverse of a transform, cos(q1+q2)', vals: { src: 'R12 = rotz(q1)*rotz(q2)\nH = H(rotz(q), [a; b; c])\ninv(H)\ncos(q1)*cos(q2) - sin(q1)*sin(q2)', vals: '' }, expect: 'R12 = Rz(q1+q2); inv(H) = [Rᵀ −Rᵀp; 0 1]; c₁₂' });
+  const ID = /[A-Za-z_Ͱ-Ͽ][A-Za-z0-9_Ͱ-Ͽ]*/g;
+  const toSym = x => Array.isArray(x) ? x.map(r => r.map(e => R.const(e))) : R.const(x);
+  /* Matlab-scratchpad spelling → SY spelling */
+  const mapSrc = s => s.replace(/\bHrot([xyz])\s*\(/g, 'HHROTQ$1(').replace(/\brot([xyz])\s*\(/g, 'R$1(').replace(/HHROTQ/g, 'rot').replace(/\b(sin|cos|tan)d\s*\(/g, '$1(').replace(/\batan2d\s*\(/g, 'atan2(');
+  c.run = function (v, o) {
+    const raw = v.raw('src');
+    const lines = []; let buf = '', depth = 0;
+    for (const l0 of String(raw).split('\n')) { const l = l0.replace(/%.*$|#.*$/, ''); buf += (buf ? '\n' : '') + l; depth += (l.match(/\[/g) || []).length - (l.match(/\]/g) || []).length; if (depth <= 0) { if (buf.trim()) lines.push(buf.trim()); buf = ''; depth = 0; } }
+    if (buf.trim()) lines.push(buf.trim());
+    /* decide per line: numeric if it evaluates with numbers only, else letters */
+    const nenv = {}, symNames = new Set(); const plan = [];
+    for (const l of lines) {
+      const quiet = l.endsWith(';'); const line = quiet ? l.slice(0, -1) : l;
+      const m = /^([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)\s*([\s\S]+)$/.exec(line); const name = m ? m[1] : 'ans', ex = m ? m[2] : line;
+      const usesSym = (ex.match(ID) || []).some(id => symNames.has(id));
+      let sym = usesSym, nerr = null;
+      if (!sym) { try { nenv[name] = UI.mexpr(ex, nenv); } catch (e) { if (/unknown name/.test(e.message)) sym = true; else nerr = e.message; } }
+      if (sym) { symNames.add(name); delete nenv[name]; }
+      plan.push({ name, ex, quiet, sym, nerr, line });
+    }
+    if (!plan.some(p => p.sym)) return orig.call(this, v, o);
+    let vals = null; try { vals = v.raw('vals').trim() ? SY.parseVals(v.raw('vals')) : null; } catch (e) { o.warn('Values: ' + UI.esc(e.message)); }
+    const nenv2 = {}, senv = {}; SY.legendStart();
+    const newLetters = new Set();
+    for (const p of plan) {
+      if (!p.sym) {
+        try { const val = UI.mexpr(p.ex, nenv2); nenv2[p.name] = val; senv[p.name] = toSym(val); if (p.quiet) continue; if (Array.isArray(val)) o.mat(val, p.name); else o.p('<b>' + p.name + '</b> = ' + f(val, 6)); }
+        catch (e) { o.warn('<code>' + UI.esc(p.line) + '</code>: ' + UI.esc(e.message)); }
+        continue;
+      }
+      let val; try { val = SY.ev(mapSrc(p.ex), senv); } catch (e) { o.warn('<code>' + UI.esc(p.line) + '</code>: ' + UI.esc(e.message)); continue; }
+      if (val == null) { o.warn('<code>' + UI.esc(p.line) + '</code>: could not evaluate'); continue; }
+      senv[p.name] = val; delete nenv2[p.name];
+      (p.ex.match(ID) || []).forEach(id => { if (!(id in senv) && !(id in nenv2) && !(id in UI.MF) && !/^(pi|I3|I4|Rx|Ry|Rz|RotX|RotY|RotZ|Tx|Ty|Tz|Trans|jacobian|diff|subs|simplify|expand|feedback|series|parallel|lim0|num|den|atan2|sqrt|sin|cos|tan|sind|cosd|tand|asin|acos|atan|exp|abs|ln|log)$/i.test(id)) newLetters.add(id); });
+      if (p.quiet) continue;
+      const lab = p.name !== 'ans' || /^ans\s*=/.test(p.line) ? SY.symTex(p.name) : '\\text{' + p.ex.replace(/[\\{}$&#^_%~]/g, ch => '\\' + ch).replace(/\\\^/g, '\\textasciicircum{}').replace(/\\~/g, '\\textasciitilde{}') + '}';
+      if (SY.isM(val)) showMat(o, lab, val); else o.tex(lab + ' = ' + T(val));
+      if (vals) { const miss = missing(val, vals); if (!miss.length) { const nv = tryNum(val, vals); if (!nv.err) o.h(SY.isM(nv) ? UI.matHTML(nv, p.name + ' at your values', 4) : '<div class="note">' + UI.esc(p.name) + ' = ' + f(nv, 6) + ' at your values</div>'); } else o.note('Give values for ' + symNames2(miss) + ' to get numbers.'); }
+    }
+    legend(o);
+    if (newLetters.size) o.note('Treated as letters (symbols): ' + [...newLetters].map(n => '<code>' + UI.esc(n) + '</code>').join(', ') + '. In letters lines, numbers inside sin, cos, rotx/y/z and dh are degrees.');
+  };
+  const symNames2 = list => list.map(n => tx(SY.symTex(n))).join(', ');
+}
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 
 ;

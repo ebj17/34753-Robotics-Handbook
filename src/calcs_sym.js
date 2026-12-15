@@ -476,4 +476,61 @@ CALCS.push({
     legend(o);
   }
 });
+
+/* ===================== Matrix scratchpad with letters ===================== */
+/* A line that contains unknown names (q1, a1, theta…) or uses an earlier letters result is evaluated
+   symbolically with SY; numeric lines keep the original numeric path. Matlab names are mapped:
+   rotx/roty/rotz → 3×3 (Rx), Hrotx… → 4×4, cosd/sind → cos/sin. Numbers inside sin/cos/rotz/dh are degrees. */
+{
+  const c = byId('matlab'); const orig = c.run;
+  c.title = 'Matrix scratchpad (Matlab-like, numbers or letters)';
+  c.desc += '<br><b>Letters work too</b>: write <code>cos(q1+q2)</code>, <code>rotz(q1)</code>, <code>dh(q1, 0, a1, 0)*dh(q2, 0, a2, 0)</code>, <code>inv(T)</code>, <code>diff(f, q1)</code>, <code>jacobian(p, [q1, q2])</code>, <code>subs(T, q1, 30)</code>, <code>simplify(…)</code>. Results are simplified (sin² + cos² = 1, c₁c₂ − s₁s₂ = c₁₂) and shown as formulas. In a line with letters, numbers inside sin, cos, rotx/y/z and dh are <b>degrees</b> (<code>pi</code> = 180° there). Fill in the values box to also get numbers.';
+  c.inputs.push({ id: 'vals', label: 'Optional values for the letters (e.g. "q1 = 30, q2 = 45, a1 = 1"): numbers are shown under each letters result', type: 'text', def: '' });
+  c.presets.push(
+    { id: 'symrr', name: 'Letters: planar RR arm, T₂⁰, position, Jacobian, det J', vals: { src: 'T = dh(q1, 0, a1, 0) * dh(q2, 0, a2, 0)\no = p(T)\nJ = jacobian([o(1); o(2)], [q1, q2])\ndet(J)', vals: 'q1 = 30, q2 = 45, a1 = 1, a2 = 1' }, expect: 'T = [c12 −s12 0 a1c1+a2c12; …], det J = a₁a₂s₂' },
+    { id: 'symrot', name: 'Letters: rotz(q1)*rotz(q2), inverse of a transform, cos(q1+q2)', vals: { src: 'R12 = rotz(q1)*rotz(q2)\nH = H(rotz(q), [a; b; c])\ninv(H)\ncos(q1)*cos(q2) - sin(q1)*sin(q2)', vals: '' }, expect: 'R12 = Rz(q1+q2); inv(H) = [Rᵀ −Rᵀp; 0 1]; c₁₂' });
+  const ID = /[A-Za-z_Ͱ-Ͽ][A-Za-z0-9_Ͱ-Ͽ]*/g;
+  const toSym = x => Array.isArray(x) ? x.map(r => r.map(e => R.const(e))) : R.const(x);
+  /* Matlab-scratchpad spelling → SY spelling */
+  const mapSrc = s => s.replace(/\bHrot([xyz])\s*\(/g, 'HHROTQ$1(').replace(/\brot([xyz])\s*\(/g, 'R$1(').replace(/HHROTQ/g, 'rot').replace(/\b(sin|cos|tan)d\s*\(/g, '$1(').replace(/\batan2d\s*\(/g, 'atan2(');
+  c.run = function (v, o) {
+    const raw = v.raw('src');
+    const lines = []; let buf = '', depth = 0;
+    for (const l0 of String(raw).split('\n')) { const l = l0.replace(/%.*$|#.*$/, ''); buf += (buf ? '\n' : '') + l; depth += (l.match(/\[/g) || []).length - (l.match(/\]/g) || []).length; if (depth <= 0) { if (buf.trim()) lines.push(buf.trim()); buf = ''; depth = 0; } }
+    if (buf.trim()) lines.push(buf.trim());
+    /* decide per line: numeric if it evaluates with numbers only, else letters */
+    const nenv = {}, symNames = new Set(); const plan = [];
+    for (const l of lines) {
+      const quiet = l.endsWith(';'); const line = quiet ? l.slice(0, -1) : l;
+      const m = /^([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)\s*([\s\S]+)$/.exec(line); const name = m ? m[1] : 'ans', ex = m ? m[2] : line;
+      const usesSym = (ex.match(ID) || []).some(id => symNames.has(id));
+      let sym = usesSym, nerr = null;
+      if (!sym) { try { nenv[name] = UI.mexpr(ex, nenv); } catch (e) { if (/unknown name/.test(e.message)) sym = true; else nerr = e.message; } }
+      if (sym) { symNames.add(name); delete nenv[name]; }
+      plan.push({ name, ex, quiet, sym, nerr, line });
+    }
+    if (!plan.some(p => p.sym)) return orig.call(this, v, o);
+    let vals = null; try { vals = v.raw('vals').trim() ? SY.parseVals(v.raw('vals')) : null; } catch (e) { o.warn('Values: ' + UI.esc(e.message)); }
+    const nenv2 = {}, senv = {}; SY.legendStart();
+    const newLetters = new Set();
+    for (const p of plan) {
+      if (!p.sym) {
+        try { const val = UI.mexpr(p.ex, nenv2); nenv2[p.name] = val; senv[p.name] = toSym(val); if (p.quiet) continue; if (Array.isArray(val)) o.mat(val, p.name); else o.p('<b>' + p.name + '</b> = ' + f(val, 6)); }
+        catch (e) { o.warn('<code>' + UI.esc(p.line) + '</code>: ' + UI.esc(e.message)); }
+        continue;
+      }
+      let val; try { val = SY.ev(mapSrc(p.ex), senv); } catch (e) { o.warn('<code>' + UI.esc(p.line) + '</code>: ' + UI.esc(e.message)); continue; }
+      if (val == null) { o.warn('<code>' + UI.esc(p.line) + '</code>: could not evaluate'); continue; }
+      senv[p.name] = val; delete nenv2[p.name];
+      (p.ex.match(ID) || []).forEach(id => { if (!(id in senv) && !(id in nenv2) && !(id in UI.MF) && !/^(pi|I3|I4|Rx|Ry|Rz|RotX|RotY|RotZ|Tx|Ty|Tz|Trans|jacobian|diff|subs|simplify|expand|feedback|series|parallel|lim0|num|den|atan2|sqrt|sin|cos|tan|sind|cosd|tand|asin|acos|atan|exp|abs|ln|log)$/i.test(id)) newLetters.add(id); });
+      if (p.quiet) continue;
+      const lab = p.name !== 'ans' || /^ans\s*=/.test(p.line) ? SY.symTex(p.name) : '\\text{' + p.ex.replace(/[\\{}$&#^_%~]/g, ch => '\\' + ch).replace(/\\\^/g, '\\textasciicircum{}').replace(/\\~/g, '\\textasciitilde{}') + '}';
+      if (SY.isM(val)) showMat(o, lab, val); else o.tex(lab + ' = ' + T(val));
+      if (vals) { const miss = missing(val, vals); if (!miss.length) { const nv = tryNum(val, vals); if (!nv.err) o.h(SY.isM(nv) ? UI.matHTML(nv, p.name + ' at your values', 4) : '<div class="note">' + UI.esc(p.name) + ' = ' + f(nv, 6) + ' at your values</div>'); } else o.note('Give values for ' + symNames2(miss) + ' to get numbers.'); }
+    }
+    legend(o);
+    if (newLetters.size) o.note('Treated as letters (symbols): ' + [...newLetters].map(n => '<code>' + UI.esc(n) + '</code>').join(', ') + '. In letters lines, numbers inside sin, cos, rotx/y/z and dh are degrees.');
+  };
+  const symNames2 = list => list.map(n => tx(SY.symTex(n))).join(', ');
+}
 })(typeof globalThis !== 'undefined' ? globalThis : this);

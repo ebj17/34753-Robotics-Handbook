@@ -496,7 +496,7 @@ S.push({ id: 'fmech', title: 'Mechanics formulas: energy, inertia, parallel axis
     return '<div class="spex"><div class="sphead"><b>' + title + '</b> <span class="spbtns"><button class="spcopy" type="button">Copy</button> <a class="btn" href="#c/' + calc + '/~' + encodeURIComponent(JSON.stringify(vals)) + '">Run it →</a></span></div><pre class="spcode">' + esc(shown) + '</pre></div>'; };
   const MX = 'matlab', SYC = 'symcas', CAL = 'calculus';
   const html =
-'<p>Three calculators take typed lines. <a href="#c/matlab">Matrix scratchpad</a> works with numbers, <a href="#c/symcas">Symbolic calculator</a> works with letters, and <a href="#c/calculus">Derivative &amp; integral calculator</a> does calculus with steps. <b>Copy</b> puts a script on the clipboard, and <b>Run it</b> opens the calculator with the script filled in. Lines starting with <code>%</code> are comments, and the <code>% →</code> comments show what the line gives.</p>' +
+'<p>Three calculators take typed lines. <a href="#c/matlab">Matrix scratchpad</a> works with numbers and letters (section 6b), <a href="#c/symcas">Symbolic calculator</a> works with letters, and <a href="#c/calculus">Derivative &amp; integral calculator</a> does calculus with steps. <b>Copy</b> puts a script on the clipboard, and <b>Run it</b> opens the calculator with the script filled in. Lines starting with <code>%</code> are comments, and the <code>% →</code> comments show what the line gives.</p>' +
 
 '<h3>1. Writing numbers, vectors and matrices (Matrix scratchpad)</h3>' +
 '<table class="grid"><tr><th>You want</th><th>Type</th></tr>' +
@@ -561,6 +561,14 @@ ex(MX, 'Vector basics', 'a = [1; 2; 3]\nb = [0; 1; -1]\ncross(a, b)     % → [-
 ex(MX, 'Jacobian of a 3R arm, column by column', 'T10 = dh(30, 0.4, 0, 90)\nT20 = T10*dh(45, 0, 0.5, 0)\nT30 = T20*dh(-60, 0, 0.3, 0)\nz0 = [0; 0; 1]\nJv1 = cross(z0, p(T30))\nJv2 = cross(zaxis(T10), p(T30) - p(T10))\nJv3 = cross(zaxis(T20), p(T30) - p(T20))\nJv = [Jv1(1) Jv2(1) Jv3(1); Jv1(2) Jv2(2) Jv3(2); Jv1(3) Jv2(3) Jv3(3)]\ndet(Jv)     % 0 means singular') +
 '<p class="mute small">The scratchpad also shows a product builder and a cross-product builder under the result: click matrices or columns instead of typing. For a full table-driven Jacobian use the Jacobian calculator.</p>' +
 
+'<h3>6b. Letters (variables) in the Matrix scratchpad</h3>' +
+'<p>The scratchpad also takes variables: any name it does not know, such as <code>q1</code>, <code>theta</code>, <code>a1</code> or <code>L2</code>, is kept as a letter and the line is worked out as a formula, simplified with sin² + cos² = 1 and the sum-angle rules (cos q₁ cos q₂ − sin q₁ sin q₂ = c₁₂). All the usual names keep working with letters: <code>rotx/roty/rotz</code> (3×3), <code>Hrotz</code>, <code>trans</code>, <code>dh</code>, <code>H</code>, <code>R(T)</code>, <code>p(T)</code>, <code>zaxis</code>, <code>inv</code>, <code>\'</code>, <code>det</code>, <code>cross</code>, plus <code>diff(f, q1)</code>, <code>jacobian(p, [q1, q2])</code>, <code>subs(f, q1, 30)</code> and <code>simplify</code>. Put <code>*</code> between factors (<code>a1*cos(q1)</code>). Fill in the <b>values</b> box (<code>q1 = 30, a1 = 0.5</code>) to also get numbers under each result.</p>' +
+ex(MX, 'Variables: cos(q1+q2), identities, derivative, substitution', 'cos(q1)*cos(q2) - sin(q1)*sin(q2)   % → c12\nsin(q1)^2 + cos(q1)^2               % → 1\nf = a1*cos(q1) + a2*cos(q1+q2)\ndiff(f, q1)                         % → -a1 s1 - a2 s12\nsubs(f, q2, 90)                     % → a1 c1 - a2 s1') +
+ex(MX, 'Rotations and transforms with variable angles', 'R = rotz(q1)*roty(q2)\nR\'*R                                % → identity\nT = Hrotz(q1)*trans(L1, 0, 0)*Hrotz(q2)*trans(L2, 0, 0)\np(T)                                % → [L1 c1 + L2 c12; L1 s1 + L2 s12; 0]\ninv(T)                               % → [R\' -R\'p; 0 0 0 1]') +
+ex(MX, 'DH chain in letters with numbers plugged in', 'A1 = dh(q1, d1, 0, 90)\nA2 = dh(q2, 0, a2, 0)\nT20 = A1*A2\no = p(T20)\nJv = jacobian(o, [q1, q2])', { vals: 'q1 = 30, q2 = 45, d1 = 0.4, a2 = 0.5' }) +
+ex(MX, 'Mixing numbers and letters', 'a1 = 0.5                            % numbers stay numbers\nT = dh(q1, 0, a1, 0)*dh(30, 0, 1, 0)\nT(1,4)') +
+'<div class="trap"><b>Degrees in letter lines.</b> In a line with letters, a number inside <code>sin</code>, <code>cos</code>, <code>rotz</code> or <code>dh</code> is in degrees (<code>pi</code> counts as 180° there), the same as <code>rotz(30)</code>. <code>cos(q1 + 90)</code> gives −s₁.</div>' +
+
 '<h3>7. Letters: Symbolic calculator</h3>' +
 '<p>Same idea with letters such as <code>q1</code>, <code>theta</code>, <code>a1</code>, <code>d2</code>. Put <code>*</code> between factors (<code>a1*cos(q1)</code>). Numbers inside sin and cos are <b>degrees</b>. Some names differ from the Matrix scratchpad:</p>' +
 '<table class="grid"><tr><th>What</th><th>Matrix scratchpad (numbers)</th><th>Symbolic calculator (letters)</th></tr>' +
@@ -569,7 +577,7 @@ ex(MX, 'Jacobian of a 3R arm, column by column', 'T10 = dh(30, 0.4, 0, 90)\nT20 
 '<tr><td>Translation</td><td><code>trans(x, y, z)</code></td><td><code>Trans(x, y, z)</code>, <code>Tx(a)</code>, <code>Ty</code>, <code>Tz(d)</code></td></tr>' +
 '<tr><td>DH matrix</td><td><code>dh(30, d, a, 90)</code></td><td><code>dh(q1, d1, a1, 90)</code></td></tr>' +
 '<tr><td>Build H from R and p</td><td><code>H(R, p)</code></td><td><code>H(R, p)</code> or <code>[Rz(q) [a; b; c]; 0 0 0 1]</code></td></tr>' +
-'<tr><td>Position of T</td><td><code>p(T)</code></td><td><code>[T(1,4); T(2,4); T(3,4)]</code></td></tr>' +
+'<tr><td>Position of T</td><td><code>p(T)</code></td><td><code>p(T)</code> or <code>[T(1,4); T(2,4); T(3,4)]</code></td></tr>' +
 '<tr><td>Inverse, transpose, det</td><td colspan="2"><code>inv(A)</code>, <code>A\'</code>, <code>det(A)</code>, <code>cross(a, b)</code>, <code>dot(a, b)</code>, <code>A(1,4)</code> in both</td></tr>' +
 '<tr><td>Calculus</td><td>none</td><td><code>diff(f, q1)</code>, <code>jacobian([f1; f2], [q1, q2])</code>, <code>subs(f, q1, 30)</code></td></tr>' +
 '<tr><td>Control</td><td>none</td><td><code>feedback(G, H)</code>, <code>series</code>, <code>parallel</code>, <code>lim0(X)</code> (s → 0), <code>num</code>, <code>den</code></td></tr></table>' +
@@ -591,7 +599,7 @@ ex(CAL, 'Tip velocity of a 2-link arm: d/dt of x and y', 'L1*cos(q1) + L2*cos(q1
 ex(CAL, 'Partial derivative ∂/∂q₁', 'L1*cos(q1) + t^2', { op: 'd', x: 'q1' }) +
 ex(CAL, 'Definite integral ∫₀ᵀ (v0 + a t) dt', 'v0 + a*t', { op: 'i', x: 't', lim: '0, T', vals: 'v0 = 2, a = 0.5, T = 4' }) +
 ex(CAL, 'Lagrange term d/dt(∂K/∂q̇)', 'diff(1/2*m*L^2*qdot^2, qdot)', { op: 'dt', x: '', tv: 'q' });
-  S.push({ id: 'fscratch', title: 'Scratchpad notation: how to type each calculation', kw: 'scratchpad notation syntax matlab type write matrix row separator semicolon vector inverse inv transpose det product trans rotx roty rotz hrotz dh H R p cross dot norm unit skew xaxis zaxis col rpy zyz hom chain transform frame change camera base object point jacobian column symbolic letters diff jacobian subs feedback lim0 derivative integral copy run', html, examples: EX });
+  S.push({ id: 'fscratch', title: 'Scratchpad notation: how to type each calculation', kw: 'scratchpad notation syntax variables letters symbolic q1 cos(q1+q2) simplify matlab type write matrix row separator semicolon vector inverse inv transpose det product trans rotx roty rotz hrotz dh H R p cross dot norm unit skew xaxis zaxis col rpy zyz hom chain transform frame change camera base object point jacobian column symbolic letters diff jacobian subs feedback lim0 derivative integral copy run', html, examples: EX });
   G.SP_EXAMPLES = EX;
 }
 
