@@ -6813,6 +6813,14 @@ function sectionHead(o, sep, nums) {
   c.desc += ' <b>Letters</b>: the same loop is also solved with the parameters as letters (q/q*, q/D, N(s) and e<sub>ss</sub> as formulas). Parameters without a value stay letters.';
   c.inputs.push({ id: 'sym', label: 'Letters (general formula)', type: 'select', opts: [['also', 'Show the letters version below the numbers'], ['auto', 'Only when a value is missing']], def: 'also' });
   c.presets.push({ id: 'symPI', name: 'Letters: PI on 1/(J s² + B s), load torque D (no numbers)', vals: { par: '', C: 'Kp + Ki/s', P: '1/(J*s^2 + B*s)', F: '0', H: '1', dloc: 'in', Dg: '1', r: 'qr', d: 'D', solve: '', sym: 'also' }, expect: 'q/q* = (Kp s + Ki)/(J s³ + B s² + Kp s + Ki); e_ss = 0' });
+  c.presets.push({ id: 'sPff', name: 'Letters: P + feed-forward 3s + 0.45 on 1/(3s + 0.5), q* = 2, D = 0.2 (2016 P5 style)', vals: { par: 'Kp = 29.5', C: 'Kp', P: '1/(3s + 0.5)', F: '3s + 0.45', H: '1', dloc: 'in', Dg: '1', r: '2', d: '0.2', solve: '', sym: 'also' } });
+  c.presets.push({ id: 'sPnf', name: 'Letters: P (no feed-forward) on 1/(3s + 0.5), q* = 2, D = 0.2 (2016 P5 style)', vals: { par: 'Kp = 29.5', C: 'Kp', P: '1/(3s + 0.5)', F: '0', H: '1', dloc: 'in', Dg: '1', r: '2', d: '0.2', solve: '', sym: 'also' } });
+  c.presets.push({ id: 'sPIff', name: 'Letters: PI + feed-forward 3s + 0.45 on 1/(3s + 0.5), q* = 2, D = 0.2 (2016 P5 style)', vals: { par: 'Kp = 29.5, Ki = 5', C: 'Kp + Ki/s', P: '1/(3s + 0.5)', F: '3s + 0.45', H: '1', dloc: 'in', Dg: '1', r: '2', d: '0.2', solve: '', sym: 'also' } });
+  c.presets.push({ id: 'sPInf', name: 'Letters: PI (no feed-forward) on 1/(3s + 0.5), q* = 2, D = 0.2 (2016 P5 style)', vals: { par: 'Kp = 29.5, Ki = 5', C: 'Kp + Ki/s', P: '1/(3s + 0.5)', F: '0', H: '1', dloc: 'in', Dg: '1', r: '2', d: '0.2', solve: '', sym: 'also' } });
+  c.presets.push({ id: 'sPDff', name: 'Letters: PD + feed-forward 3s + 0.45 on 1/(3s + 0.5), q* = 2, D = 0.2 (2016 P5 style)', vals: { par: 'Kp = 29.5, Kd = 1', C: 'Kp + Kd s', P: '1/(3s + 0.5)', F: '3s + 0.45', H: '1', dloc: 'in', Dg: '1', r: '2', d: '0.2', solve: '', sym: 'also' } });
+  c.presets.push({ id: 'sPDnf', name: 'Letters: PD (no feed-forward) on 1/(3s + 0.5), q* = 2, D = 0.2 (2016 P5 style)', vals: { par: 'Kp = 29.5, Kd = 1', C: 'Kp + Kd s', P: '1/(3s + 0.5)', F: '0', H: '1', dloc: 'in', Dg: '1', r: '2', d: '0.2', solve: '', sym: 'also' } });
+  c.presets.push({ id: 'sPIDff', name: 'Letters: PID + feed-forward 3s + 0.45 on 1/(3s + 0.5), q* = 2, D = 0.2 (2016 P5 style)', vals: { par: 'Kp = 29.5, Ki = 5, Kd = 1', C: 'Kp + Ki/s + Kd s', P: '1/(3s + 0.5)', F: '3s + 0.45', H: '1', dloc: 'in', Dg: '1', r: '2', d: '0.2', solve: '', sym: 'also' } });
+  c.presets.push({ id: 'sPIDnf', name: 'Letters: PID (no feed-forward) on 1/(3s + 0.5), q* = 2, D = 0.2 (2016 P5 style)', vals: { par: 'Kp = 29.5, Ki = 5, Kd = 1', C: 'Kp + Ki/s + Kd s', P: '1/(3s + 0.5)', F: '0', H: '1', dloc: 'in', Dg: '1', r: '2', d: '0.2', solve: '', sym: 'also' } });
   c.presets.push({ id: 'symFF', name: 'Letters: PD + feed-forward a s + c on 1/(J s + b), load torque D (like Exam 2016 P5)', vals: { par: '', C: 'Kp + Kd*s', P: '1/(J*s + b)', F: 'a*s + c', H: '1', dloc: 'in', Dg: '1', r: 'qr', d: 'D', solve: '', sym: 'also' }, expect: 'q = [((Kd + a)s + Kp + c) q* − D] / ((J + Kd)s + Kp + b)' });
   c.presets.push({ id: 'symFFp', name: 'Letters: perfect feed-forward F = J s² + B s on 1/(J s² + B s) with PD', vals: { par: '', C: 'Kp + Kd*s', P: '1/(J*s^2 + B*s)', F: 'J*s^2 + B*s', H: '1', dloc: 'in', Dg: '1', r: 'qr', d: 'D', solve: '', sym: 'also' }, expect: 'q/q* = 1: q = [(J s² + (B + Kd)s + Kp) q* − D] / (J s² + (B + Kd)s + Kp)' });
   c.run = function (v, o) {
@@ -6869,7 +6877,7 @@ function sectionHead(o, sep, nums) {
             const a0 = R.at0(R.div(Em, Nn), 's'), b0 = R.at0(R.div(B, Nn), 's'), ea = R.at0(Em, 's'), eb = R.at0(B, 's');
             if (!a0.inf && !b0.inf) {
               const top = (term(ea.val, 'q^r', true) + term(eb.val, 'D', false)).replace(/^ \+ /, '');
-              const ess = !top ? '0' : '\\frac{' + top + '}{' + T(n0.val) + '}';
+              const ess = !top ? '0\\quad \\text{(the } s \\text{ in the numerator of } E \\text{ cancels the step: integral action)}' : '\\frac{' + top + '}{' + T(n0.val) + '}';
               steps.push('Steady state, step inputs q<sup>r</sup>/s and D/s (final-value theorem, s → 0, closed loop stable):' + UI.tex('\\displaystyle E_{ss} = \\lim_{s\\to 0} s\\,E(s) = ' + ess, true));
             }
           }
