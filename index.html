@@ -7070,6 +7070,76 @@ CALCS.push({
   };
   const symNames2 = list => list.map(n => tx(SY.symTex(n))).join(', ');
 }
+
+/* ===================== DC motor joint: hand steps in numbers and in letters ===================== */
+{
+  const c = byId('motor'); const orig = c.run;
+  c.desc += ' <b>Hand steps</b>: the loop equation, θ<sub>m</sub> isolated, E(s) and E<sub>ss</sub> are written out twice, once with your numbers and once in letters (L, R, K<sub>m</sub>, K<sub>b</sub>, J, B, n and K<sub>p</sub>, K<sub>d</sub>, K<sub>i</sub>).';
+  const pp = x => { const t = T(x, TFO); return /[+-]/.test(t.replace(/^-/, '')) ? '\\left(' + t + '\\right)' : t; };
+  const term = (X, name, first) => { const c0 = R.isConst(X); if (c0 === 0) return ''; if (c0 === 1) return (first ? '' : ' + ') + name; if (c0 === -1) return ' - ' + name;
+    if (c0 != null) return (c0 < 0 ? ' - ' + T(R.const(-c0)) : (first ? '' : ' + ') + T(X)) + '\\,' + name; const t = T(X, TFO);
+    if (!first && /^-/.test(t) && !/[+-]/.test(t.slice(1))) return ' - ' + t.slice(1) + '\\,' + name; return (first ? '' : ' + ') + pp(X) + '\\,' + name; };
+  const join = s0 => s0.replace(/^ \+ /, '').replace(/^ - /, '-') || '0';
+  function steps(o, title, e, isV, rTex) {
+    // e: { C, elec, mech, Km, Kb, rinv } as SY values
+    const one = R.const(1), sv = R.sym('s');
+    const Cn = R.fromPoly(R.num(e.C)), Cd = R.fromPoly(R.den(e.C));
+    const plantDen = isV ? R.mul(sv, R.add(R.mul(e.elec, e.mech), R.mul(e.Kb, e.Km))) : R.mul(sv, e.mech);
+    const gainV = isV ? e.Km : one, distN = isV ? R.mul(e.elec, e.rinv) : e.rinv;
+    const N = R.simplify(R.add(R.mul(Cd, plantDen), R.mul(Cn, gainV)));
+    const A = R.simplify(R.mul(Cn, gainV)), B = R.simplify(R.mul(Cd, distN));
+    const tl = '\\tau_l', th = '\\theta_m', ts = '\\theta^*';
+    const ri = R.isConst(e.rinv), el = isV ? pp(e.elec) + '\\cdot ' : '';
+    const distTex = ri === 1 ? el + tl : (ri != null || !R.simplify(e.rinv).d.length) ? el + T(e.rinv) + '\\cdot ' + tl : '\\frac{' + el + tl + '}{' + T(R.simplify(R.div(one, e.rinv))) + '}';
+    const lhs = (isV ? (R.isConst(e.Km) === 1 ? '' : pp(e.Km) + '\\cdot ') : '') + (e.Ctex || pp(e.C)) + '\\,(' + ts + ' - ' + th + ') - ' + distTex;
+    const L = [];
+    L.push((isV ? 'Motor + controller (V = C(s)(θ* − θ<sub>m</sub>), (Ls + R)I = V − K<sub>b</sub>sθ<sub>m</sub>, (Js² + Bs)θ<sub>m</sub> = K<sub>m</sub>I − τ<sub>l</sub>/r; eliminate I):' : 'Torque control (τ<sub>m</sub> = C(s)(θ* − θ<sub>m</sub>), (Js² + Bs)θ<sub>m</sub> = τ<sub>m</sub> − τ<sub>l</sub>/r):') + UI.tex('\\displaystyle ' + lhs + ' = ' + th + '\\,' + pp(R.simplify(plantDen)), true));
+    const bc = R.isConst(B), negB = bc === 0 ? '' : bc != null ? term(R.const(-bc), tl, false) : ' - ' + pp(B) + '\\,' + tl;
+    const qx = '\\frac{' + join(term(A, ts, true) + negB) + '}{' + T(N, TFO) + '}';
+    L.push('Isolate θ<sub>m</sub>' + (R.isConst(Cd) === 1 ? '' : ' (multiply through by the denominator of C(s))') + ':' + UI.tex('\\displaystyle ' + th + ' = ' + qx, true));
+    const Em = R.simplify(R.sub(N, A));
+    L.push('Error:' + UI.tex('\\displaystyle E = ' + ts + ' - ' + th + ' = \\frac{' + join(term(Em, ts, true) + term(B, tl, false)) + '}{' + T(N, TFO) + '}', true));
+    const n0 = R.at0(N, 's');
+    if (!n0.inf && R.isConst(n0.val) !== 0) {
+      const ea = R.at0(Em, 's'), eb = R.at0(B, 's');
+      const top = join(term(ea.val, ts, true) + term(eb.val, tl, false));
+      L.push('Steady state for steps θ*/s and τ<sub>l</sub>/s (final-value theorem, closed loop stable):' + UI.tex('\\displaystyle E_{ss} = \\lim_{s\\to 0} s\\,E(s) = ' + (top === '0' ? '0\\quad \\text{(integral action)}' : '\\frac{' + top + '}{' + T(n0.val) + '}'), true));
+    }
+    o.title(title); o.steps(L);
+    return { N, A, B, Em, n0 };
+  }
+  c.run = function (v, o) {
+    orig.call(this, v, o);
+    try {
+      const isV = v.raw('u') === 'V';
+      const g = v.raw('gear').replace(/\s+/g, ''); const mm = /n=([^,]+)$/.exec(g) || /n=(.+?)(?:,|$)/.exec(g); const nval = mm ? RB.num(mm[1]) : 1;
+      const lowR = /^thl=n\*?thm/.test(g) || /^θl=n\*?θm/.test(g); const r = lowR ? 1 / nval : nval;
+      const num = k => v.n(k), Lv = num('L'), Jv = num('Jm') + num('Jl') / (r * r), Bv = num('Bm') + num('Bl') / (r * r);
+      const C = SY.ev(v.raw('ctrl'), {});
+      SY.legendStart();
+      const K = x => R.const(x);
+      const ct = v.raw('ctrl').trim(), eNum = { Ctex: isNum(ct) ? ct : '\\left(' + ct.replace(/\*/g, '') + '\\right)', C, elec: Lv ? SY.ev(Lv + '*s + ' + num('R'), {}) : K(num('R')), mech: SY.ev(Jv + '*s + ' + Bv, {}), Km: K(num('Km')), Kb: K(num('Kb')), rinv: K(1 / r) };
+      o.h('<hr class="symsep">');
+      const nr = steps(o, 'Hand steps with your numbers (J = ' + f(Jv, 6) + ', B = ' + f(Bv, 6) + ', 1/r = ' + f(1 / r, 6) + ')', eNum, isV);
+      if (!nr.n0.inf && R.isConst(nr.n0.val)) {
+        const ea = R.isConst(R.at0(nr.Em, 's').val), eb = R.isConst(R.at0(nr.B, 's').val), n0 = R.isConst(nr.n0.val);
+        if (ea != null && eb != null && n0) o.answer('E<sub>ss</sub> = (' + f(ea, 6) + '·' + f(v.n('r')) + ' + ' + f(eb, 6) + '·' + f(v.n('tl')) + ') / ' + f(n0, 6) + ' = ' + f((ea * v.n('r') + eb * v.n('tl')) / n0, 6) + ' rad (motor side)');
+      }
+      // letters: controller structure from what was typed
+      const Ct = RB.parseTF(v.raw('ctrl')); const cn = RB.P.trim(Ct.n), cd = RB.P.trim(Ct.d);
+      let Cl, Cname;
+      const nz = x => Math.abs(x) > 1e-12;
+      if (cd.length === 1) { const a = cn.map(x => x / cd[0]); Cl = a.length === 1 ? 'Kp' : a.length === 2 ? (nz(a[1]) ? 'Kp + Kd*s' : 'Kd*s') : null; }
+      else if (cd.length === 2 && !nz(cd[1])) { const a = cn.map(x => x / cd[0]); while (a.length < 3) a.unshift(0); const parts = []; if (nz(a[0])) parts.push('Kd*s'); if (nz(a[1])) parts.push('Kp'); if (nz(a[2])) parts.push('Ki/s'); Cl = parts.join(' + ') || null; }
+      const Cs = Cl ? SY.ev(Cl, {}) : R.sym('C');
+      const rinv = lowR ? R.sym('n') : R.div(R.const(1), R.sym('n'));
+      const eL = { Ctex: Cl ? (/\+/.test(Cl) ? '\\left(' : '') + Cl.replace(/\*/g, '\\,').replace(/K([pdi])/g, 'K_$1') + (/\+/.test(Cl) ? '\\right)' : '') : null, C: Cs, elec: Lv ? SY.ev('L*s + R', {}) : R.sym('R'), mech: SY.ev('J*s + B', {}), Km: R.sym('Km'), Kb: R.sym('Kb'), rinv };
+      o.h('<hr class="symsep">');
+      steps(o, 'Hand steps in letters (J = J<sub>m</sub> + J<sub>l</sub>/r², B = B<sub>m</sub> + B<sub>l</sub>/r², r = θ<sub>m</sub>/θ<sub>l</sub> = ' + (lowR ? '1/n' : 'n') + (Cl ? ', C(s) = ' + UI.esc(Cl.replace(/\*/g, ' ')) : ', C = your controller') + ')', eL, isV);
+      legend(o);
+    } catch (e) { o.note('Hand steps not available: ' + UI.esc(e.message)); }
+  };
+}
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 
 ;
