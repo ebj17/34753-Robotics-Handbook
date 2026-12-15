@@ -85,7 +85,7 @@ S.push({ id: 'ftrig', title: 'Trigonometric identities: Pythagorean, sum, double
 
 S.push({ id: 'fsolve', title: 'Solving trig equations and triangles: atan2, law of cosines, a cos + b sin = c', kw: 'atan2 arctan quadrant inverse trig acos asin range ambiguity elbow up down law of cosines law of sines triangle pythagoras soh cah toa harmonic addition a cos theta + b sin theta = c inverse kinematics two link planar ik solve', html: T`
 <h3>atan2 and its quadrants</h3>
-<p>\(\operatorname{atan2}(y, x)\) is the angle of the point \((x, y)\), in \((-180^\circ, 180^\circ]\). Always <b>y first</b>.</p>
+<p>\(\operatorname{atan2}(y, x)\) is the angle of the point \((x, y)\), in \((-180^\circ, 180^\circ]\). Always <b>y first</b>. Try it in the <a href="#c/atan2">atan2 calculator</a> (degrees, radians, quadrant).</p>
 <table class="grid">
 <tr><th>Case</th><th>atan2(y, x)</th></tr>
 <tr><td>\(x \gt 0\)</td><td>\(\arctan(y/x)\)</td></tr>
