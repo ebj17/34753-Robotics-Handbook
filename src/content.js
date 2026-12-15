@@ -227,7 +227,8 @@ const FINDER = [
     ['P1 Q1–Q2', 'Stanford arm DH table and forward kinematics', 'dhfk', 'wk3p1', 'ok'],
     ['P1 Q3', 'Yaw-pitch-roll angles of the end-effector', 'euler', 'wk2p1R', 'part'],
     ['P2 Q1', 'Planar 2-link forward kinematics', 'dhfk', 'wk3p2', 'ok'],
-    ['P2 Q2', 'Planar 2-link inverse kinematics (law of cosines)', 'ik2r', 'wk3p2ik', 'ok']] },
+    ['P2 Q2', 'Planar 2-link inverse kinematics (law of cosines)', 'ik2r', 'wk3p2ik', 'ok'],
+    ['P2 Q2', 'Same, typing the end-effector formula (4th column of T₂⁰)', 'ikf', 'wk3p2ik', 'ok']] },
   { src: 'Week 4 exercises', items: [
     ['P1', 'Velocity of a particle in another frame (v₀ = R v₁)', 'matlab', 'wk4p1', 'ok'],
     ['P2', 'Velocity at the centre of link 2', 'dhfk', 'wk4p2', 'ok'],
@@ -301,6 +302,7 @@ const FINDER = [
     ['P4.3', 'Ball pixel → camera coordinates', 'backproj', 'e16p43', 'ok'],
     ['P4.5', 'Joint angles to reach the ball', 'ik2r', 'e16p45', 'ok'],
     ['P4.5', 'Same, with the general serial-chain builder', 'chain', 'e16p45', 'ok'],
+    ['P4.5', 'Same, typing the end-effector formula or DH table with letters', 'ikf', 'e16p45', 'ok'],
     ['P5', 'PD + feed-forward loop, Kp for |e_ss| ≤ 0.01', 'loop', 'e16p5', 'ok']] },
   { src: 'Exam 2017', items: [
     ['P1', 'DH parameters from a matrix', 'dhA', 'e17p1', 'ok'],
