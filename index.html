@@ -8354,6 +8354,25 @@ function shorthand(src, prefix, names) {
   return src.replace(/\b([cs])_?(\d+)\b/g, (m, cs, d) => names.has(m) ? m : (cs === 'c' ? 'cos' : 'sin') + '(' + d.split('').map(k => prefix + k).join('+') + ')');
 }
 
+/* l1c1 + l2c12 → l1*c1 + l2*c12, 2l1 → 2*l1, )( → )*( */
+const implicitMul = src => src.replace(/(\d)(?=[a-zA-Z])/g, '$1*').replace(/\)(?=[a-zA-Z(0-9])/g, ')*');
+/* parse one or more matrices: rows on lines (or ';'), entries by spaces; blank line or a "T.. =" line starts a new matrix */
+function parseMats(src) {
+  const mats = []; let cur = [], labels = [], lab = null;
+  const flush = () => { if (cur.length) { mats.push(cur); labels.push(lab); } cur = []; lab = null; };
+  String(src).replace(/;/g, '\n').split('\n').forEach(line => {
+    let l = line.trim();
+    const m = /^([A-Za-z][A-Za-z0-9_^{}]*)\s*=\s*(.*)$/.exec(l);
+    if (m && !/[\s]/.test(m[1])) { flush(); lab = m[1]; l = m[2].trim(); }
+    l = l.replace(/[\[\]]/g, ' ').trim();
+    if (!l) { if (cur.length) flush(); return; }
+    cur.push(RB.splitTop(l.replace(/,/g, ' ')));
+  });
+  flush();
+  mats.forEach((M0, k) => { if (M0.length < 3 || M0.some(r => r.length !== 4)) throw new Error('matrix ' + (k + 1) + ' must be 3×4 or 4×4 (rows on separate lines, 4 entries per row; write a product as l1*c1 or l1c1, not "l1 c1")'); });
+  return { mats, labels };
+}
+
 /* ---------- 2-link analytic derivation (Einar's steps) ---------- */
 function twoLinkSteps(o, L1, L2, x, y, opt) {
   opt = opt || {};
@@ -8440,11 +8459,13 @@ CALCS.push({
   id: 'ikf', topic: 'ik', title: 'Inverse kinematics from the end-effector formula (4th column of Tₙ⁰) or a DH table with letters',
   desc: 'Type the end-effector position x, y (z) as formulas with letters, e.g. <code>l1*cos(q1)+l2*cos(q1+q2)</code> (short forms <code>c1</code>, <code>s12</code> work too), <b>or</b> give the DH table with letters and the 4th column of Tₙ⁰ is computed for you. Give the known constants and the desired point, and every joint solution is found. A planar two-link arm gets the full hand derivation (square and add → cos q₂, right triangle → β, q₁ = atan2(y, x) − β); anything else is solved numerically from many starting points. Angles are in degrees.',
   inputs: [
-    { id: 'src', label: 'Where the end-effector position comes from', type: 'select', opts: [['formula', 'Typed formulas for x, y, z'], ['dh', 'DH table with letters (4th column of Tₙ⁰)']], def: 'formula' },
+    { id: 'src', label: 'Where the end-effector position comes from', type: 'select', opts: [['formula', 'Typed formulas for x, y, z'], ['dh', 'DH table with letters (4th column of Tₙ⁰)'], ['mat', 'Homogeneous transforms typed as matrices (4th column)']], def: 'formula' },
     { id: 'fx', label: 'x = (formula, used for "typed formulas")', type: 'text', def: 'l1*cos(q1)+l2*cos(q1+q2)' },
     { id: 'fy', label: 'y =', type: 'text', def: 'l1*sin(q1)+l2*sin(q1+q2)' },
     { id: 'fz', label: 'z = (optional)', type: 'text', def: '' },
     { id: 'dh', label: 'DH table, one row per joint: θ d a α (letters allowed, e.g. "q1 0 l1 0"; α in degrees)', type: 'area', rows: 4, def: 'q1 0 l1 0\nq2 0 l2 0' },
+    { id: 'T', label: 'Homogeneous transforms (for "matrices"): one matrix per block, rows on lines, blank line or "T20 =" between matrices. Letters such as c1, s12, l1c1+l2c12 are fine', type: 'area', rows: 9, def: 'T10 =\nc1 -s1 0 l1c1\ns1 c1 0 l1s1\n0 0 1 0\n0 0 0 1\n\nT20 =\nc12 -s12 0 l1c1+l2c12\ns12 c12 0 l1s1+l2s12\n0 0 1 0\n0 0 0 1' },
+    { id: 'Tuse', label: 'The matrices are', type: 'select', opts: [['last', 'T₁⁰, T₂⁰, …, Tₙ⁰ (end effector = 4th column of the last one)'], ['prod', 'A₁, A₂, …, Aₙ or any chain (multiply them in order)']], def: 'last' },
     { id: 'consts', label: 'Known constants (e.g. l1 = 0.1, l2 = 0.1)', type: 'text', def: 'l1 = 0.1, l2 = 0.1' },
     { id: 'p', label: 'Desired point x y (z); * = free', type: 'text', def: '0 -0.1' },
     { id: 'unk', label: 'Unknowns (blank = every letter without a value)', type: 'text', def: '' }
@@ -8452,6 +8473,8 @@ CALCS.push({
   presets: [
     { id: 'e16p45', name: 'Exam 2016 P4.5 / Week 3: RR arm, l₁ = l₂ = 0.1, ball at (0, −0.1)', vals: { src: 'formula', fx: 'l1*cos(q1)+l2*cos(q1+q2)', fy: 'l1*sin(q1)+l2*sin(q1+q2)', fz: '', consts: 'l1 = 0.1, l2 = 0.1', p: '0 -0.1', unk: '' }, expect: '(q₁, q₂) = (−150°, 120°) or (−30°, −120°)' },
     { id: 'e16dh', name: 'Same, from the DH table (q1 0 l1 0 / q2 0 l2 0)', vals: { src: 'dh', dh: 'q1 0 l1 0\nq2 0 l2 0', consts: 'l1 = 0.1, l2 = 0.1', p: '0 -0.1 *', unk: '' }, expect: '(q₁, q₂) = (−150°, 120°) or (−30°, −120°)' },
+    { id: 'e16T', name: 'Same, from the given T₁⁰ and T₂⁰ matrices (as printed in the exam)', vals: { src: 'mat', Tuse: 'last', consts: 'l1 = 0.1, l2 = 0.1', p: '0 -0.1', unk: '' }, expect: '(q₁, q₂) = (−150°, 120°) or (−30°, −120°)' },
+    { id: 'e16A', name: 'Same, multiplying the A matrices A₁·A₂', vals: { src: 'mat', Tuse: 'prod', T: 'A1 =\nc1 -s1 0 l1c1\ns1 c1 0 l1s1\n0 0 1 0\n0 0 0 1\n\nA2 =\nc2 -s2 0 l2c2\ns2 c2 0 l2s2\n0 0 1 0\n0 0 0 1', consts: 'l1 = 0.1, l2 = 0.1', p: '0 -0.1', unk: '' }, expect: '(q₁, q₂) = (−150°, 120°) or (−30°, −120°)' },
     { id: 'wk3p2ik', name: 'Week 3 P2 Q2: a₁ = a₂ = 1 m, short form c1, c12, target (1, 1)', vals: { src: 'formula', fx: 'a1*c1+a2*c12', fy: 'a1*s1+a2*s12', fz: '', consts: 'a1 = 1, a2 = 1', p: '1 1', unk: '' }, expect: '(q₁, q₂) = (0°, 90°) or (90°, −90°)' },
     { id: 'w25q23', name: 'Exam Winter 2025 Q2.3: 391 / 302 → (0, 592.7)', vals: { src: 'formula', fx: 'l1*cos(q1)+l2*cos(q1+q2)', fy: 'l1*sin(q1)+l2*sin(q1+q2)', fz: '', consts: 'l1 = 391, l2 = 302', p: '0 592.7', unk: '' }, expect: 'θ₁ = 63°, θ₂ = 63° (elbow down)' },
     { id: 'm25q23', name: 'Re-exam May 2025 Q2.3: R + P arm, x = d2 s1 + a c1, y = −d2 c1 + a s1', vals: { src: 'formula', fx: 'd2*sin(q1)+a*cos(q1)', fy: '-d2*cos(q1)+a*sin(q1)', fz: '', consts: 'a = 90', p: '94.822 28.102', unk: '' }, expect: 'θ₁ = 41°, d₂ = 41 mm' },
@@ -8474,11 +8497,36 @@ CALCS.push({
       const leg = SY.legendTex(); if (leg.length) o.h('<div class="note texleg">Short notation: ' + leg.map(x => tx(x)).join(', &nbsp;') + '</div>');
       o.p('The boxed 4th column is the end-effector position o<sub>' + n + '</sub>⁰. Set it equal to the desired point.');
       exprs = [0, 1, 2].map(i => Tn[i][3]);
+    } else if (src === 'mat') {
+      const { mats, labels } = parseMats(v.raw('T'));
+      if (!mats.length) throw new Error('type at least one matrix');
+      const allTxt = mats.flat(2).join(' ');
+      const prefix = /\btheta_?\d/.test(allTxt) ? 'theta' : 'q';
+      SY.legendStart();
+      const Ms = mats.map(M0 => { const rows = M0.slice(0, 3).map(r => r.map(e => SY.ev(shorthand(implicitMul(e), prefix, names)))); return rows; });
+      const H = Ms.map(M0 => M0.concat([[0, 0, 0, 1].map(x => SY.ev(String(x)))]));
+      const useProd = v.raw('Tuse') === 'prod' && H.length > 1;
+      const nm = (k) => labels[k] ? labels[k].replace(/^([A-Za-z])(\d)(\d)$/, '$1_{$2}^{$3}').replace(/^([A-Za-z])(\d)$/, '$1_{$2}') : (useProd ? 'A_{' + (k + 1) + '}' : 'T_{' + (k + 1) + '}^{0}');
+      o.title(useProd ? 'The given matrices, multiplied in order' : 'The given transforms');
+      const show = (M0, label, box) => o.tex(label + ' = ' + bmat(M0.map((r, i) => r.map((x, j) => box && j === 3 && i < 3 ? '\\boxed{' + T(x) + '}' : T(x)))));
+      let E;
+      if (useProd) {
+        H.forEach((M0, k) => show(M0, nm(k), false));
+        E = H.reduce((A, B) => SY.M.mul(A, B));
+        show(E, (labels.length ? H.map((_, k) => nm(k)).join('\\,') : 'A_1\\cdots A_n') + ' = T_{' + H.length + '}^{0}', true);
+      } else {
+        H.forEach((M0, k) => show(M0, nm(k), k === H.length - 1));
+        E = H[H.length - 1];
+        if (H.length > 1) o.p('<span class="mute">Only the last matrix (the base → end-effector transform) is used. If these are the A matrices of each link instead, choose “multiply them in order”.</span>');
+      }
+      const leg = SY.legendTex(); if (leg.length) o.h('<div class="note texleg">Short notation: ' + leg.map(x => tx(x)).join(', &nbsp;') + '</div>');
+      o.p('The boxed 4th column is the end-effector position. Set it equal to the desired point.');
+      exprs = [0, 1, 2].map(i => E[i][3]);
     } else {
       const raw = ['fx', 'fy', 'fz'].map(k => v.raw(k).trim());
       if (!raw[0] && !raw[1] && !raw[2]) throw new Error('type at least one formula (x =, y =)');
       const prefix = /\btheta_?\d/.test(raw.join(' ')) ? 'theta' : 'q';
-      exprs = raw.map(s => s ? SY.ev(shorthand(s, prefix, names)) : null);
+      exprs = raw.map(s => s ? SY.ev(shorthand(implicitMul(s), prefix, names)) : null);
     }
     // target
     const pt = RB.splitTop(v.raw('p').replace(/[,()\[\]]/g, ' ').replace(/(^|\s)[*?](?=\s|$)/g, ' ? ').trim());
